@@ -583,3 +583,61 @@ a:focus-visible {
 .cursor-none-site [contenteditable="true"] {
   cursor: auto;
 }
+
+/* ────────────────────────────────────────────────────────────────────────────
+   Hero eye.
+   The component drives the gaze by writing inline transforms from a rAF loop;
+   these rules carry everything the loop does NOT write, so the two never fight
+   over the same property.
+
+   `--lid-x` / `--lid-y` are written per frame by the loop (a few px of lid
+   follow). `scaleY` is left to the blink so the two transforms compose instead
+   of overwriting each other — the single reason the blink is a CSS class rather
+   than another inline style.
+──────────────────────────────────────────────────────────────────────────── */
+.eye-lid {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: translate(var(--lid-x, 0px), var(--lid-y, 0px)) scaleY(1);
+  transition: transform 120ms ease-out;
+}
+
+/* Closing is faster than opening — that asymmetry is what reads as a blink
+   rather than a squash. 300ms total with a 90ms close. */
+.eye-lid.eye-blinking {
+  transform: translate(var(--lid-x, 0px), var(--lid-y, 0px)) scaleY(0.04);
+  transition: transform 90ms cubic-bezier(0.45, 0, 0.75, 1);
+}
+
+.eye-iris {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+}
+
+/* Contraction from pointer speed. `--pupil-scale` comes from the same loop. */
+.eye-pupil {
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(var(--pupil-scale, 1));
+  transition: transform 260ms cubic-bezier(0.22, 1, 0.35, 1);
+}
+
+.eye-sheen {
+  will-change: transform;
+}
+
+/* Motion-sensitive visitors get a still eye: no blink, no lid follow. The gaze
+   still tracks, because a static iris under a moving pointer is uncanny. */
+@media (prefers-reduced-motion: reduce) {
+  .eye-lid {
+    transition: none;
+  }
+  .eye-lid.eye-blinking {
+    transform: none;
+    transition: none;
+  }
+  .eye-pupil {
+    transition: none;
+  }
+}

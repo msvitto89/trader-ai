@@ -162,12 +162,12 @@ export function Hero() {
                  the headline, so the headline sits exactly one eye above nothing —
                  no dead air.
               */
-              "--eye-alpha": "0.65",
+              "--eye-alpha": "0.78",
               /*
                  Big, as asked: 38vw up to 400px on a wide desktop. The eye is an
                  overlay, so this size costs the page nothing in layout.
               */
-              "--eye-size": "clamp(210px, 26vw, 350px)",
+              "--eye-size": "clamp(240px, 34vw, 460px)",
               /*
                  `--eye-zone` is derived from the eye rather than guessed, because
                  the eye and the headline are now stacked without touching and the

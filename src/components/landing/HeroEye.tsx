@@ -1,311 +1,378 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { armEyeAudio, playBlink, playPop } from "./eye/Sound";
+import { armEyeAudio, playBlink } from "./eye/Sound";
 
 /**
- * HeroEye — a large eye that lives BEHIND the "Read the market" headline.
+ * HeroEye — a large, always-present eye that watches the cursor.
  *
- * The eye is not a decoration placed above the type. It rises from behind the
- * headline when hovered — that is what the pop and the retracting pop-down are
- * for — and when it settles it hangs just above the type, with the lowest tenth
- * of the artwork empty so the two never touch or smear into each other.
+ * ── what changed, and why ───────────────────────────────────────────────────
+ * The eye used to be a hover flourish: hidden, popped up, blinked, popped back
+ * down. It is now on screen permanently, and its whole job is presence — it
+ * looks at you. Three things follow from that and they drive everything below:
  *
- * ── why the fade is an alpha mask, not a clipped box ────────────────────────
- * A rectangular clip leaves a visible horizontal edge, and on a black page a hard
- * edge is exactly the "cut-out" look to avoid. The eye is drawn in a standalone
- * SVG and masked with a linear gradient over its own coordinates, so the alpha
- * falloff is smooth and independent of the element's box — no straight line can
- * ever appear, at any size.
+ *   1. It must never be invisible, so there is no reveal animation to gate on.
+ *      The old `run()` timeline, the pop/pop-down phases and the hover trigger
+ *      are gone entirely.
+ *   2. It must feel like an eye, not a graphic of one, so the pupil and iris are
+ *      driven by the pointer on every frame with spring physics, and the lids
+ *      carry the pose — a real eye is mostly eyelid.
+ *   3. It must never steal attention from the headline, so its strength is
+ *      governed by one number (`--eye-alpha`) and its lower third is reserved
+ *      empty space that sits behind the type.
+ *
+ * ── how the gaze works ──────────────────────────────────────────────────────
+ * A window-level pointer listener writes the target angle into refs; a single
+ * requestAnimationFrame loop integrates a critically-damped spring towards it
+ * and writes two transforms per frame (iris group, lid group). Two details are
+ * load-bearing:
+ *
+ *   - The loop is framerate-independent. The spring is integrated in fixed
+ *     sub-steps (`SUB`), because a stiff spring stepped once with a large `dt`
+ *     explodes — at 14fps in the headless browser a single step overshot wildly.
+ *   - The eye looks at the *pointer*, not at its own centre, and the further
+ *     away the pointer is the closer to the lid's limit it looks. That
+ *     saturating relationship is what reads as "following" rather than "lagging".
+ *
+ * ── gain ────────────────────────────────────────────────────────────────────
+ * "Gain" here means the eye's response is turned up: a broad soft bloom behind
+ * it, a specular sheen that shifts with the gaze, iris contraction that reacts to
+ * how fast the pointer moves, and a slight lid emphasis on the side it looks
+ * towards. All of it is additive and all of it is subtle at rest — the eye should
+ * look alive when idle and unmistakably alive when tracked.
  *
  * ── layering ────────────────────────────────────────────────────────────────
- * The eye renders at z-10 and the headline at z-20, inside the same wrapper, so
- * the type genuinely sits in front of the eye rather than the eye being pasted
- * on top with a fake gradient. The headline is untouched: white, static, legible.
+ * The eye is an absolutely positioned overlay that participates in no layout at
+ * all, so its size cannot move the headline, the paragraph or the buttons. It
+ * renders at z-10 against the headline's z-20, inside the same wrapper, so the
+ * type genuinely paints in front of the lower part of the eye.
  */
 
-/** Phase durations in ms. Total ≈ 1.38s, inside the 1.2–1.8s brief. */
-const T = {
-  popUp: 320,
-  look: 300,
-  blink: 215,
-  popDown: 320,
-} as const;
+/** Spring: stiffness and damping. Tuned so a flick settles in ~400ms. */
+const SPRING = 78;
+const DAMPING = 15.5;
+/** Fixed integration step. A stiff spring cannot be integrated with one big dt. */
+const SUB = 1 / 240;
+/** How far the iris travels at full deflection, as a fraction of its radius. */
+const GAZE_X = 26;
+const GAZE_Y = 15;
+/** Below this pointer distance (px) the pointer counts as "at" the eye. */
+const NEAR = 140;
+/** Above this distance (px) the gaze is fully deflected. */
+const FAR = 900;
 
-/** Iris travel as a fraction of the eye's width. */
-const LOOK = 0.075;
+type Pose = { x: number; y: number };
 
 export function HeroEye() {
   const eyeRef = useRef<HTMLDivElement | null>(null);
   const irisRef = useRef<SVGGElement | null>(null);
   const lidRef = useRef<SVGGElement | null>(null);
-  const timers = useRef<number[]>([]);
-  const busy = useRef(false);
+  const sheenRef = useRef<SVGGElement | null>(null);
 
-  const clear = () => {
-    timers.current.forEach((t) => window.clearTimeout(t));
-    timers.current = [];
-  };
-  const at = (ms: number, fn: () => void) => {
-    timers.current.push(window.setTimeout(fn, ms));
-  };
-
-  /*
-     The iris is moved with a CSS transform on the <g> rather than through the SVG
-     `transform` attribute, because the attribute is not animatable without
-     requestAnimationFrame bookkeeping and the browser's own interpolation with
-     a spring easing is better than anything hand-rolled here.
-  */
-  const look = useCallback((dx: number, ms: number) => {
-    const iris = irisRef.current;
-    if (!iris) return;
-    iris.style.transition = ms
-      ? `transform ${ms}ms cubic-bezier(0.34, 1.36, 0.64, 1)`
-      : "none";
-    iris.style.transform = `translateX(${dx}px)`;
-  }, []);
+  /* Pointer target, in gaze space (-1..1 on each axis). */
+  const target = useRef<Pose>({ x: 0, y: 0 });
+  /* Current spring state (position and velocity). */
+  const pos = useRef<Pose>({ x: 0, y: 0 });
+  const vel = useRef<Pose>({ x: 0, y: 0 });
+  /* Pointer speed, used to contract the pupil a touch when moving. */
+  const speed = useRef(0);
+  const lastPointer = useRef<{ x: number; y: number; t: number } | null>(null);
+  const raf = useRef<number | null>(null);
+  const lastFrame = useRef<number>(0);
+  /* Suppresses the blink cursor so a blink and the tracking loop never fight. */
+  const blinkUntil = useRef(0);
 
   /*
-     The blink, as a vertical squash of the whole eye.
-
-     Every other approach was worse. Animating the lid path's `d` is not smoothly
-     interpolatable across browsers, and covering the eye with a shape means
-     deciding the eyelid's colour — which is wrong here, because the eye sits on a
-     partially transparent gradient, so a "closed lid" rectangle would be visible
-     as a block.
-
-     Scaling the group is what an eyelid actually does to the shape it covers: the
-     aperture closes to a line and reopens. It is a transform, so it is composited,
-     and the close is deliberately faster than the open — that asymmetry is what
-     makes it read as a blink instead of a squash.
+     The blink stays, because an eye that never blinks reads as a video paused on
+     one frame. It is now autonomous instead of scripted: a random interval, a
+     higher chance of a double blink, and it never interrupts a look in progress
+     because it only touches the lid group's scale, not the gaze.
   */
   const blink = useCallback(() => {
     const lid = lidRef.current;
     if (!lid) return;
-    /*
-       The close gets 45% of the budget and the open 55%, and the whole thing is
-       215ms — inside the 150–220ms the brief allows. That split matters: a blink
-       whose close is a single frame does not read as a blink at all, it reads as a
-       flicker, and 100ms of closing is roughly what a real eyelid takes.
-    */
-    lid.style.transition = `transform ${T.blink * 0.45}ms cubic-bezier(0.45, 0, 0.75, 1)`;
-    lid.style.transform = "scaleY(0.03)";
-    window.setTimeout(() => {
-      lid.style.transition = `transform ${T.blink * 0.55}ms cubic-bezier(0.22, 1, 0.35, 1)`;
-      lid.style.transform = "scaleY(1)";
-    }, T.blink * 0.45);
+    const now = performance.now();
+    if (now < blinkUntil.current) return;
+    blinkUntil.current = now + 260;
+    lid.classList.add("eye-blinking");
+    window.setTimeout(() => lid.classList.remove("eye-blinking"), 300);
+    playBlink();
   }, []);
 
-  const run = useCallback(() => {
-    if (busy.current) return;
-    const eye = eyeRef.current;
-    if (!eye) return;
-    busy.current = true;
-    clear();
+  /* ── the tracking loop ───────────────────────────────────────────────────── */
+  useEffect(() => {
+    const onMove = (e: PointerEvent) => {
+      const eye = eyeRef.current;
+      if (!eye) return;
+      const r = eye.getBoundingClientRect();
+      if (!r.width) return;
+      /* Angle from the eye's centre to the pointer, not the raw offset: the eye
+         looks *towards* the pointer, so a pointer far to the left and far above
+         must produce a gaze up-left, whatever the page scroll position is. */
+      const dx = e.clientX - (r.left + r.width / 2);
+      const dy = e.clientY - (r.top + r.height * 0.46);
 
-    /*
-       Hidden state: dropped back behind the type and dimmed. Dimmed rather than
-       fully transparent, because the point is that it goes behind the headline,
-       not that it switches off — and because the headline has gaps between the
-       letters, a bright eye sitting exactly there would read as being in front.
-    */
-    eye.style.transition = "none";
-    eye.style.transform = "translate3d(0, 62%, 0) scale(0.94)";
-    eye.style.opacity = "0.28";
-    look(0, 0);
+      /* Saturating distance: near the eye the gaze is gentle, far away it pins to
+         the limit. Without the saturation the eye either barely moves or sits
+         permanently hard against its limit. */
+      const dist = Math.hypot(dx, dy);
+      const mag = Math.min(1, Math.max(0, (dist - NEAR) / (FAR - NEAR)));
+      /* 0 when the pointer is basically on the eye — the eye then rests centred
+         instead of staring at a point 3px from its own pupil. */
+      const k = dist < 1e-3 ? 0 : mag / dist;
 
-    // 1 — POP UP, from behind the headline, with a small overshoot.
-    at(20, () => {
-      eye.style.transition = `transform ${T.popUp}ms cubic-bezier(0.34, 1.5, 0.64, 1), opacity ${T.popUp}ms ease-out`;
-      eye.style.transform = "translate3d(0, 0, 0) scale(1)";
-      eye.style.opacity = "1";
-      playPop();
-    });
+      target.current = {
+        x: Math.max(-1, Math.min(1, dx * k * 1.6)),
+        y: Math.max(-1, Math.min(1, dy * k * 1.6)),
+      };
 
-    // 2 — LOOK LEFT, then 3 — LOOK RIGHT.
-    const lookAt = T.popUp + 40;
-    at(lookAt, () => look(-LOOK * 100, T.look));
-    at(lookAt + T.look + 20, () => look(LOOK * 100, T.look));
+      /* Pointer speed for the pupil's contraction. Smoothed, not raw: a raw delta
+         jitters and makes the pupil pulse. */
+      const p = lastPointer.current;
+      const now = performance.now();
+      if (p) {
+        const dt = Math.max(1, now - p.t);
+        const v = Math.hypot(e.clientX - p.x, e.clientY - p.y) / dt;
+        speed.current += (v - speed.current) * 0.12;
+      }
+      lastPointer.current = { x: e.clientX, y: e.clientY, t: now };
+    };
 
-    // 4 — BLINK, once.
-    const blinkAt = lookAt + T.look * 2 + 60;
-    at(blinkAt, () => {
-      blink();
-      playBlink();
-    });
+    const onLeave = () => {
+      /* Pointer left the window: drift back to a relaxed, slightly downward
+         gaze rather than snapping to centre. */
+      target.current = { x: 0, y: 0.12 };
+      speed.current = 0;
+      lastPointer.current = null;
+    };
 
-    // 5 — POP DOWN, back behind the headline.
-    const downAt = blinkAt + T.blink + 90;
-    at(downAt, () => {
-      eye.style.transition = `transform ${T.popDown}ms cubic-bezier(0.5, 0, 0.75, 0.5), opacity ${T.popDown}ms ease-in`;
-      eye.style.transform = "translate3d(0, 62%, 0) scale(0.94)";
-      eye.style.opacity = "0";
-    });
+    window.addEventListener("pointermove", onMove, { passive: true });
+    window.addEventListener("pointerleave", onLeave);
+    window.addEventListener("blur", onLeave);
 
-    at(downAt + T.popDown + 60, () => {
-      busy.current = false;
-    });
-  }, [blink, look]);
+    const frame = (now: number) => {
+      raf.current = requestAnimationFrame(frame);
+      const prev = lastFrame.current || now;
+      lastFrame.current = now;
+      /* Clamp dt: a backgrounded tab can hand back a huge delta, and stepping the
+         spring with it would fling the iris off the eye. */
+      let dt = Math.min(0.05, (now - prev) / 1000);
+      if (dt <= 0) return;
+
+      const t = target.current;
+      while (dt > 0) {
+        const h = Math.min(SUB, dt);
+        dt -= h;
+        /* Critically-damped-ish spring, per axis. */
+        vel.current.x += (-SPRING * (pos.current.x - t.x) - DAMPING * vel.current.x) * h;
+        vel.current.y += (-SPRING * (pos.current.y - t.y) - DAMPING * vel.current.y) * h;
+        pos.current.x += vel.current.x * h;
+        pos.current.y += vel.current.y * h;
+      }
+
+      const gx = Math.max(-1.15, Math.min(1.15, pos.current.x));
+      const gy = Math.max(-1.15, Math.min(1.15, pos.current.y));
+
+      const iris = irisRef.current;
+      if (iris) {
+        iris.style.transform = `translate(${(gx * GAZE_X).toFixed(2)}px, ${(gy * GAZE_Y).toFixed(2)}px)`;
+      }
+      /* The lid follows the gaze far less than the iris — a real eye's lids barely
+         move — but that few percent is what makes the look feel embodied. */
+      const lid = lidRef.current;
+      if (lid) {
+        lid.style.setProperty("--lid-x", (gx * 2.2).toFixed(2) + "px");
+        lid.style.setProperty("--lid-y", (gy * 1.5).toFixed(2) + "px");
+      }
+      /* The specular sheen travels opposite to the gaze, as a highlight on a
+         curved surface does. */
+      const sheen = sheenRef.current;
+      if (sheen) {
+        sheen.style.transform = `translate(${(-gx * 7).toFixed(2)}px, ${(-gy * 5).toFixed(2)}px)`;
+      }
+      /* Pupil contraction from pointer speed — the single most alive cue there is.
+         It is applied as a CSS var on the eye so the SVG can read it. */
+      const eye = eyeRef.current;
+      if (eye) {
+        const contract = Math.min(0.1, speed.current * 0.05);
+        eye.style.setProperty("--pupil-scale", (1 - contract).toFixed(3));
+      }
+    };
+    raf.current = requestAnimationFrame(frame);
+
+    return () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerleave", onLeave);
+      window.removeEventListener("blur", onLeave);
+      if (raf.current !== null) cancelAnimationFrame(raf.current);
+      raf.current = null;
+      lastFrame.current = 0;
+    };
+  }, []);
+
+  /* ── autonomous blinking ─────────────────────────────────────────────────── */
+  useEffect(() => {
+    let id: number;
+    const schedule = () => {
+      /* 3.2–7.5s between blinks, with a 22% chance of a quick double blink. */
+      const gap = 3200 + Math.random() * 4300;
+      id = window.setTimeout(() => {
+        blink();
+        if (Math.random() < 0.22) window.setTimeout(blink, 260);
+        schedule();
+      }, gap);
+    };
+    schedule();
+    return () => window.clearTimeout(id);
+  }, [blink]);
 
   useEffect(() => {
+    /* Audio stays gated on a genuine gesture; the blink tick is the only cue. */
     const disarm = armEyeAudio();
-    return () => {
-      disarm();
-      clear();
-    };
+    return disarm;
   }, []);
 
   return (
     /*
-       An overlay, not a row.
-
-       Nothing here participates in layout: the box is anchored to the headline's
-       top edge, has no height of its own, and the eye is drawn upwards out of it.
-       That is deliberate — the eye can then be any size at all without moving the
-       headline, the paragraph, the buttons or anything else on the page. Only the
-       design decides where those sit (the wrapper's own padding), never the eye.
-
-       `--eye-h` is the artwork's rendered height and `--eye-anchor` the distance
-       from the headline's top edge to the top of that box: with the oval running
-       0.113…0.827 of the box, a 0.6127 offset leaves exactly 30% of the eye's
-       height below the headline's top edge.
+       An overlay, not a row: no layout participation at all, so the eye can be
+       any size without moving the headline or anything else on the page.
     */
     <div
       aria-hidden
-      /*
-         No `z-index` here on purpose. A z-index would make this box a stacking
-         context and trap the trigger beneath the headline (which is z-20), so the
-         hover would never fire. Left at `auto`, the trigger (z-30) and the eye
-         (z-10) both participate in the wrapper's stacking context and land on the
-         right sides of the type: eye behind, trigger in front.
-      */
+      /* No z-index here — it would create a stacking context and trap the eye
+         behind the headline's z-20 instead of beside it. */
       className="pointer-events-none absolute inset-x-0"
       style={{ top: "var(--eye-zone)" }}
     >
       {/*
-         The trigger. It covers the eye's box AND the headline below it, so the
-         gesture is "the visitor is looking at the words", not "the pointer is
-         within a few pixels of a hidden box".
-
-         A touch pointer is ignored: `pointerenter` fires on the same tap that the
-         visitor may be using to scroll or to reach the CTA, and a 1.4s flourish
-         per tap would be a defect rather than a delight.
-      */}
-      <div
-        className="pointer-events-auto absolute inset-x-0 bottom-[calc(-1*var(--headline-h))] z-30"
-        style={{ top: "var(--eye-anchor)" }}
-        onPointerEnter={(e) => {
-          if (e.pointerType === "touch") return;
-          run();
-        }}
-      />
-
-      {/*
-         A halo, not a decoration. On a page this dark a white object has nothing
-         to sit on: it reads as pasted on rather than lit. A wide, very faint ice
-         bloom behind the iris gives the eye a source and separates it from the
-         black without ever resolving into a visible shape — it lives in the same
-         layout-free overlay, so it cannot move anything either.
+         The halo / gain bloom. On a page this dark a white object has nothing to
+         sit on. Two layers: a wide cool bloom that gives the eye a light source,
+         and a tight warm-white core that lifts the iris off the black.
       */}
       <div
         className="pointer-events-none absolute left-1/2 -translate-x-1/2"
         style={{
           top: "var(--eye-anchor)",
-          width: "calc(1.9 * var(--eye-size))",
-          height: "calc(1.9 * var(--eye-size))",
-          transform: "translate(-50%, -22%)",
+          width: "calc(2.4 * var(--eye-size))",
+          height: "calc(2.4 * var(--eye-size))",
+          transform: "translate(-50%, -26%)",
           background:
-            "radial-gradient(circle at 50% 46%, rgba(141,220,247,0.16) 0%, rgba(141,220,247,0.07) 34%, rgba(61,143,201,0.03) 56%, transparent 72%)",
+            "radial-gradient(circle at 50% 48%, rgba(141,220,247,0.20) 0%, rgba(141,220,247,0.09) 28%, rgba(61,143,201,0.045) 50%, rgba(61,143,201,0.012) 68%, transparent 78%)",
+          filter: "blur(6px)",
+        }}
+      />
+      <div
+        className="pointer-events-none absolute left-1/2 -translate-x-1/2"
+        style={{
+          top: "var(--eye-anchor)",
+          width: "calc(1.15 * var(--eye-size))",
+          height: "calc(1.15 * var(--eye-size))",
+          transform: "translate(-50%, -12%)",
+          background:
+            "radial-gradient(circle at 50% 46%, rgba(235,250,255,0.22) 0%, rgba(215,239,255,0.08) 42%, transparent 68%)",
         }}
       />
 
       {/*
-         The eye itself: an absolutely positioned box hanging off the headline's
-         top edge. Its lower 30% overlaps the type, which is the point — the
-         headline is z-20 against this z-10, so the letters paint on top and the
-         eye reads as rising from behind them.
+         The eye. `--eye-alpha` sets its strength; the lower 30% overlaps the
+         headline by design, and the artwork's alpha ramp is zero there.
       */}
       <div
         ref={eyeRef}
         data-hero-eye
-        className="pointer-events-none absolute left-1/2 z-10 -translate-x-1/2 opacity-0"
+        className="eye-root pointer-events-none absolute left-1/2 -translate-x-1/2"
         style={{
           top: "var(--eye-anchor)",
           width: "var(--eye-size)",
-          willChange: "transform, opacity",
+          willChange: "transform",
         }}
       >
-        {/*
-           `--eye-alpha` is the eye's overall strength, kept separate from the
-           pop animation's own opacity so the two can be tuned independently: the
-           animation needs 0..1 to fade in and out, the design needs the eye dimmer
-           than full white while it is up. Multiplying them here rather than
-           overriding `style.opacity` leaves the animation honest.
-        */}
         <div style={{ opacity: "var(--eye-alpha)" }}>
-          <EyeArt irisRef={irisRef} lidRef={lidRef} />
+          <EyeArt
+            irisRef={irisRef}
+            lidRef={lidRef}
+            sheenRef={sheenRef}
+          />
         </div>
       </div>
     </div>
   );
 }
 
-/**
- * The eye artwork, kept separate so the animation component stays about timing.
- *
- * Restrained on purpose: a body, an iris with one highlight, and the lid. Nothing
- * else — at this size every extra detail reads as cartoon.
- */
+/* ────────────────────────────────────────────────────────────────────────────
+   The artwork.
+   ──────────────────────────────────────────────────────────────────────────── */
+
+/** Deterministic pseudo-random in 0..1, so the artwork is stable across renders. */
+function rnd(i: number, salt = 12.9898) {
+  const v = Math.sin(i * salt) * 43758.5453;
+  return v - Math.floor(v);
+}
+
 function EyeArt({
   irisRef,
   lidRef,
+  sheenRef,
 }: {
   irisRef: React.Ref<SVGGElement>;
   lidRef: React.Ref<SVGGElement>;
+  sheenRef: React.Ref<SVGGElement>;
 }) {
+  const CX = 160;
+  const CY = 140;
+  const R = 46; // iris radius
+
   /*
-     Iris fibres. They are what turns a dark circle into an eye at this size: a
-     ring of very low-opacity strokes radiating out of the pupil, longer at the
-     sides than at the top, broken up so no two neighbours match. Generated once
-     from a fixed seed rather than hand-written, so the angles stay tidy.
+     Iris fibres: three concentric bands rather than one. Real irises are densest
+     near the pupil and thin out toward the limbus, and the broken texture is what
+     stops the iris reading as a painted disc.
   */
-  const fibres = Array.from({ length: 44 }, (_, i) => {
-    const a = (i / 44) * Math.PI * 2;
-    const wobble = Math.sin(i * 12.9898) * 0.5 + 0.5; // deterministic 0..1
-    const r1 = 15 + wobble * 4;
-    const r2 = 30 + wobble * 9;
+  const fibres = Array.from({ length: 128 }, (_, i) => {
+    const a = (i / 128) * Math.PI * 2 + rnd(i, 3.7) * 0.05;
+    const inner = 20 + rnd(i, 7.13) * 5;
+    const outer = 33 + rnd(i, 11.31) * 11;
+    const mid = inner + (outer - inner) * (0.4 + rnd(i, 5.9) * 0.3);
     return {
-      x1: 160 + Math.cos(a) * r1,
-      y1: 140 + Math.sin(a) * r1,
-      x2: 160 + Math.cos(a) * r2,
-      y2: 140 + Math.sin(a) * r2,
-      o: 0.10 + wobble * 0.16,
+      a,
+      inner,
+      mid,
+      outer,
+      breakAt: rnd(i, 2.3) > 0.55,
+      o: rnd(i, 9.2) * 0.2 + 0.045,
+      w: 0.5 + rnd(i, 4.4) * 0.7,
     };
   });
 
+  /* Crypts: darker radial gaps in the iris, the last piece of real texture. */
+  const crypts = Array.from({ length: 14 }, (_, i) => {
+    const a = (i / 14) * Math.PI * 2 + 0.22;
+    return {
+      x1: CX + Math.cos(a) * 22,
+      y1: CY + Math.sin(a) * 22,
+      x2: CX + Math.cos(a) * (36 + rnd(i, 8.8) * 8),
+      y2: CY + Math.sin(a) * (36 + rnd(i, 8.8) * 8),
+      o: 0.1 + rnd(i, 6.1) * 0.14,
+    };
+  });
+
+  /* A soft grain of tiny dots across the sclera, so it is not a flat fill. */
+  const grains = Array.from({ length: 60 }, (_, i) => ({
+    x: 62 + rnd(i, 1.7) * 196,
+    y: 92 + rnd(i, 13.7) * 92,
+    r: 0.5 + rnd(i, 5.5) * 1.1,
+    o: 0.03 + rnd(i, 7.7) * 0.07,
+  }));
+
   return (
-    <svg viewBox="0 0 320 300" fill="none" aria-hidden className="block w-full">
+    <svg viewBox="0 0 320 300" fill="none" aria-hidden className="block w-full overflow-visible">
       <defs>
         {/*
-           The fade-out, and the reason the last version looked cheap: an alpha
-           ramp that reaches zero in two stops draws its own edge. A band of
-           constant falloff reads as a straight horizontal line across the eye no
-           matter how soft the numbers are.
-
-           So the falloff is a curve with twelve stops and a long, thin tail. The
-           eye is at full strength through its upper two thirds, then loses opacity
-           the way light falls off — quickly at first, then almost imperceptibly —
-           and is mathematically zero from 70% down, which is the band that sits
-           behind the headline.
+           The alpha ramp. Anchored with `userSpaceOnUse` to the OVAL's extent
+           (y 34..248), not the viewBox, so the last stop lands on the oval's
+           lowest pixel. Many stops with a long thin tail: a band of constant
+           falloff draws a visible horizontal line across the eye.
         */}
-        <linearGradient
-          id="eyeFade"
-          gradientUnits="userSpaceOnUse"
-          x1="0"
-          y1="34"
-          x2="0"
-          y2="248"
-        >
+        <linearGradient id="eyeFade" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="248">
           <stop offset="0" stopColor="#fff" stopOpacity="1" />
           <stop offset="0.26" stopColor="#fff" stopOpacity="1" />
           <stop offset="0.36" stopColor="#fff" stopOpacity="0.99" />
@@ -322,22 +389,9 @@ function EyeArt({
           <stop offset="1" stopColor="#fff" stopOpacity="0" />
         </linearGradient>
 
-        {/*
-           The foot of the eye needs a fade that follows the SHAPE, not a
-           horizontal band. A straight ramp multiplied over a curved silhouette
-           always leaves the same tell: a level line where the alpha hits zero,
-           crossing the flank and meeting the outline in a soft right-angle. The
-           fix is a second, radial falloff centred on the eye itself, so the alpha
-           contours curve with the body and the dissolve reads as depth instead of
-           as a ruler line. Both masks multiply, which is exactly what is wanted.
-        */}
-        <radialGradient
-          id="eyeVignette"
-          gradientUnits="userSpaceOnUse"
-          cx="160"
-          cy="128"
-          r="132"
-        >
+        {/* Radial vignette multiplied over the ramp so the alpha contours curve
+            with the body instead of ruling a straight line across it. */}
+        <radialGradient id="eyeVignette" gradientUnits="userSpaceOnUse" cx="160" cy="128" r="132">
           <stop offset="0" stopColor="#fff" stopOpacity="1" />
           <stop offset="0.62" stopColor="#fff" stopOpacity="1" />
           <stop offset="0.82" stopColor="#fff" stopOpacity="0.92" />
@@ -345,64 +399,88 @@ function EyeArt({
           <stop offset="1" stopColor="#fff" stopOpacity="0.18" />
         </radialGradient>
 
-        {/* The lit surface: ice at the crown, white through the middle. */}
-        <linearGradient id="eyeBody" x1="0" y1="0" x2="0.25" y2="1">
-          <stop offset="0" stopColor="#F7FCFF" />
-          <stop offset="0.34" stopColor="#FFFFFF" />
-          <stop offset="0.72" stopColor="#EAF6FD" />
-          <stop offset="1" stopColor="#C9E0EE" />
-        </linearGradient>
-
-        {/* A rim of light along the top edge — the single strongest "lit object" cue. */}
-        <linearGradient id="eyeRim" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.95" />
-          <stop offset="0.5" stopColor="#CFEAF9" stopOpacity="0.25" />
-          <stop offset="1" stopColor="#CFEAF9" stopOpacity="0" />
-        </linearGradient>
-
-        {/* Shadow pooling where the eyeball meets the lid, to give the sphere volume. */}
-        <radialGradient id="eyeShade" cx="0.5" cy="0.34" r="0.62">
-          <stop offset="0.45" stopColor="#0B1216" stopOpacity="0" />
-          <stop offset="0.86" stopColor="#0B1216" stopOpacity="0.16" />
-          <stop offset="1" stopColor="#0B1216" stopOpacity="0.30" />
+        {/* Sclera: cool at the crown, warm-white through the middle, faintly
+            shadowed at the outer corners. */}
+        <radialGradient id="sclera" cx="0.5" cy="0.42" r="0.72">
+          <stop offset="0" stopColor="#FFFFFF" />
+          <stop offset="0.42" stopColor="#FBFDFF" />
+          <stop offset="0.74" stopColor="#EAF4FB" />
+          <stop offset="1" stopColor="#CBDCE8" />
         </radialGradient>
 
-        <radialGradient id="irisDepth" cx="0.42" cy="0.34" r="0.78">
-          <stop offset="0" stopColor="#33424E" />
-          <stop offset="0.48" stopColor="#141B21" />
-          <stop offset="0.86" stopColor="#070A0C" />
-          <stop offset="1" stopColor="#020405" />
+        {/* Iris depth: a lit upper-left and a deep lower-right, which is what
+            makes a dark disc look like a curved surface. */}
+        <radialGradient id="irisDepth" cx="0.4" cy="0.32" r="0.8">
+          <stop offset="0" stopColor="#3C5464" />
+          <stop offset="0.32" stopColor="#22303B" />
+          <stop offset="0.66" stopColor="#10181E" />
+          <stop offset="0.9" stopColor="#060B0E" />
+          <stop offset="1" stopColor="#010304" />
         </radialGradient>
 
-        <radialGradient id="pupilFill" cx="0.5" cy="0.42" r="0.72">
-          <stop offset="0" stopColor="#0A0F13" />
+        {/* A cool caustic across the top of the iris. */}
+        <radialGradient id="irisGlow" cx="0.38" cy="0.26" r="0.62">
+          <stop offset="0" stopColor="#9FE2FB" stopOpacity="0.42" />
+          <stop offset="0.55" stopColor="#6FC4E8" stopOpacity="0.12" />
+          <stop offset="1" stopColor="#4FA8D0" stopOpacity="0" />
+        </radialGradient>
+
+        <radialGradient id="pupil" cx="0.5" cy="0.4" r="0.74">
+          <stop offset="0" stopColor="#0B1116" />
+          <stop offset="0.7" stopColor="#020405" />
           <stop offset="1" stopColor="#000000" />
         </radialGradient>
 
-        <radialGradient id="irisLight" cx="0.36" cy="0.28" r="0.6">
-          <stop offset="0" stopColor="#8FD8F7" stopOpacity="0.34" />
-          <stop offset="0.7" stopColor="#8DDCF7" stopOpacity="0.05" />
-          <stop offset="1" stopColor="#8DDCF7" stopOpacity="0" />
+        {/* Contact shadow so the iris sits ON the sclera rather than in it. */}
+        <radialGradient id="irisContact" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0.62" stopColor="#0A1218" stopOpacity="0.42" />
+          <stop offset="0.9" stopColor="#0A1218" stopOpacity="0.12" />
+          <stop offset="1" stopColor="#0A1218" stopOpacity="0" />
         </radialGradient>
 
-        {/* The soft contact shadow under the iris, so it sits ON the sclera. */}
-        <radialGradient id="irisShadow" cx="0.5" cy="0.5" r="0.5">
-          <stop offset="0.72" stopColor="#0B1216" stopOpacity="0.34" />
-          <stop offset="1" stopColor="#0B1216" stopOpacity="0" />
-        </radialGradient>
+        {/* Lid shadow, anchored to real y values (34 = crown, 120 = well clear of
+            the iris) so it pools under the lid and is gone before the pupil. */}
+        <linearGradient
+          id="lidShadow"
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1="34"
+          x2="0"
+          y2="120"
+        >
+          <stop offset="0" stopColor="#0B1A24" stopOpacity="0.20" />
+          <stop offset="0.30" stopColor="#0B1A24" stopOpacity="0.11" />
+          <stop offset="0.65" stopColor="#0B1A24" stopOpacity="0.03" />
+          <stop offset="1" stopColor="#0B1A24" stopOpacity="0" />
+        </linearGradient>
+
+        {/* The wet rim of the lower lid. */}
+        <linearGradient id="lowerRim" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#FFFFFF" stopOpacity="0" />
+          <stop offset="0.55" stopColor="#FFFFFF" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#DCEFFA" stopOpacity="0.9" />
+        </linearGradient>
+
+        {/* Darker toward both canthi, so the sclera curves away from the light. */}
+        <linearGradient id="cornerShade" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#7E9AAA" stopOpacity="0.55" />
+          <stop offset="0.16" stopColor="#7E9AAA" stopOpacity="0.14" />
+          <stop offset="0.5" stopColor="#7E9AAA" stopOpacity="0" />
+          <stop offset="0.84" stopColor="#7E9AAA" stopOpacity="0.14" />
+          <stop offset="1" stopColor="#7E9AAA" stopOpacity="0.55" />
+        </linearGradient>
+
+        <linearGradient id="eyeRim" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.95" />
+          <stop offset="0.6" stopColor="#CFEAF9" stopOpacity="0.2" />
+          <stop offset="1" stopColor="#CFEAF9" stopOpacity="0" />
+        </linearGradient>
 
         <clipPath id="eyeClip">
           <path d="M 40 140 C 110 34 210 34 280 140 C 210 246 110 246 40 140 Z" />
         </clipPath>
 
-        <mask
-          id="eyeMask"
-          maskUnits="userSpaceOnUse"
-          x="0"
-          y="0"
-          width="320"
-          height="300"
-        >
+        <mask id="eyeMask" maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="300">
           <rect x="0" y="0" width="320" height="300" fill="url(#eyeFade)" />
           <rect
             x="0"
@@ -414,103 +492,193 @@ function EyeArt({
           />
         </mask>
 
-        {/*
-           A whisper of blur, and no more. At 350px a mathematically crisp path
-           reads as a sticker, but too much blur does something worse: it smears
-           ink past the silhouette, and once that ink meets the alpha ramp at the
-           foot it looks like fog rather than an eye receding into the dark. Half a
-           pixel is enough to take the vector edge off and not enough to smear.
-        */}
-        <filter id="eyeSoft" x="-6%" y="-6%" width="112%" height="112%">
-          <feGaussianBlur stdDeviation="0.55" />
+        {/* Just enough blur to take the vector edge off. Too much smears ink past
+            the silhouette, which then looks like fog meeting the fade. */}
+        <filter id="eyeSoft" x="-8%" y="-8%" width="116%" height="116%">
+          <feGaussianBlur stdDeviation="0.7" />
+        </filter>
+        <filter id="irisSoft" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="0.5" />
+        </filter>
+        {/* The pupil's soft edge — a hard-edged pupil reads as a sticker. */}
+        <filter id="pupilSoft" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="1.4" />
         </filter>
       </defs>
 
       <g mask="url(#eyeMask)">
-        <g
-          ref={lidRef}
-          data-eye-lid
-          style={{ transformBox: "fill-box", transformOrigin: "center" }}
-        >
-          {/* Body, softly edged. */}
+        <g ref={lidRef} data-eye-lid className="eye-lid">
+          {/* ── Sclera ───────────────────────────────────────────────────── */}
           <g filter="url(#eyeSoft)">
             <path
               d="M 40 140 C 110 34 210 34 280 140 C 210 246 110 246 40 140 Z"
-              fill="url(#eyeBody)"
+              fill="url(#sclera)"
             />
           </g>
 
           <g clipPath="url(#eyeClip)">
-            {/* Volume: shadow gathering toward the lid. */}
+            {/* Grain so the sclera is not a flat fill. */}
+            <g fill="#8FB4CA">
+              {grains.map((g, i) => (
+                <circle key={i} cx={g.x} cy={g.y} r={g.r} fillOpacity={g.o} />
+              ))}
+            </g>
+
+            {/*
+               Volume, done with gradated fills rather than strokes.
+               A stroke of constant width around the outline reads as a drawn
+               border; the corners of a real eye simply fall away from the light.
+               These two soft gradients do that — darker toward each canthus — and
+               the sclera stops looking like a flat white shape.
+            */}
             <path
               d="M 40 140 C 110 34 210 34 280 140 C 210 246 110 246 40 140 Z"
-              fill="url(#eyeShade)"
+              fill="url(#cornerShade)"
             />
-            {/* Rim light along the crown. */}
+
+            {/* ── Iris ───────────────────────────────────────────────────── */}
+            <g ref={irisRef} data-eye-iris className="eye-iris">
+              {/* Contact shadow first, so it sits under the iris. */}
+              <circle cx={CX} cy={CY} r={R + 9} fill="url(#irisContact)" />
+
+              <g filter="url(#irisSoft)">
+                <circle cx={CX} cy={CY} r={R} fill="url(#irisDepth)" />
+              </g>
+
+              {/* Limbal ring — the darker edge that makes an iris read round. */}
+              <circle
+                cx={CX}
+                cy={CY}
+                r={R - 0.8}
+                fill="none"
+                stroke="#020507"
+                strokeOpacity="0.9"
+                strokeWidth="3"
+              />
+
+              {/* Fibres: broken into two segments so the texture is not radial
+                  stripes, which is the giveaway of a generated iris. */}
+              <g strokeLinecap="round" fill="none">
+                {fibres.map((f, i) => {
+                  const x1 = CX + Math.cos(f.a) * f.inner;
+                  const y1 = CY + Math.sin(f.a) * f.inner;
+                  const xm = CX + Math.cos(f.a) * f.mid;
+                  const ym = CY + Math.sin(f.a) * f.mid;
+                  const x2 = CX + Math.cos(f.a) * f.outer;
+                  const y2 = CY + Math.sin(f.a) * f.outer;
+                  const stroke = i % 3 === 0 ? "#BBDCEC" : "#8FC3DA";
+                  return (
+                    <g key={i} stroke={stroke} strokeWidth={f.w} strokeOpacity={f.o}>
+                      <line x1={x1} y1={y1} x2={xm} y2={ym} />
+                      {f.breakAt ? (
+                        <line x1={xm + 1.2} y1={ym} x2={x2} y2={y2} strokeOpacity={f.o * 0.7} />
+                      ) : (
+                        <line x1={xm} y1={ym} x2={x2} y2={y2} />
+                      )}
+                    </g>
+                  );
+                })}
+              </g>
+
+              {/* Crypts: darker gaps. */}
+              <g stroke="#04090C" strokeWidth="2.2" strokeLinecap="round" strokeOpacity="0.55">
+                {crypts.map((c, i) => (
+                  <line key={i} x1={c.x1} y1={c.y1} x2={c.x2} y2={c.y2} strokeOpacity={c.o + 0.12} />
+                ))}
+              </g>
+
+              {/* Caustic across the upper iris. */}
+              <circle cx={CX} cy={CY} r={R} fill="url(#irisGlow)" />
+
+              {/* ── Pupil ────────────────────────────────────────────────── */}
+              <g className="eye-pupil">
+                <circle cx={CX} cy={CY} r={19.5} fill="url(#pupil)" filter="url(#pupilSoft)" />
+                <circle
+                  cx={CX}
+                  cy={CY}
+                  r={19.5}
+                  fill="none"
+                  stroke="#000"
+                  strokeOpacity="0.55"
+                  strokeWidth="1.2"
+                />
+              </g>
+
+              {/* Catchlights. Two, not one: a broad soft wash and a sharp glint.
+                  The pair is what makes the eye look wet rather than painted. */}
+              <circle cx="146" cy="124" r="12" fill="#FFFFFF" fillOpacity="0.95" />
+              <circle cx="146" cy="124" r="20" fill="#FFFFFF" fillOpacity="0.09" />
+              <circle cx="177" cy="159" r="4.4" fill="#FFFFFF" fillOpacity="0.55" />
+              <circle cx="136" cy="152" r="2.2" fill="#CFEAF9" fillOpacity="0.5" />
+            </g>
+
+            {/* ── Lids ─────────────────────────────────────────────────────── */}
+            {/*
+               Upper lid shadow, as a true vertical gradient over the whole eye
+               clipped to its contour.
+
+               It used to be a crescent *path* filled with a bbox-relative
+               gradient. That looks equivalent and is not: the gradient was mapped
+               across the crescent's own bounding box, so instead of falling off
+               with height it laid a ~38-unit solid grey band across the crown —
+               the hard arc that made the eye look like a painted shell. A rect
+               with `userSpaceOnUse` stops falls off where the numbers say it does.
+            */}
+            <rect
+              x="0"
+              y="34"
+              width="320"
+              height="86"
+              fill="url(#lidShadow)"
+              clipPath="url(#eyeClip)"
+            />
+            {/*
+               The wet line of the lower lid: a thin, bright strip sitting just
+               inside the lower contour. It used to be a filled band 40 units deep,
+               which is what gave the whole eye a plastic-shell look — a real
+               waterline is a line, not a rim.
+            */}
             <path
-              d="M 62 128 C 118 46 202 46 258 128"
-              stroke="url(#eyeRim)"
-              strokeWidth="3.5"
+              d="M 56 156 C 118 232 202 232 264 156"
+              stroke="url(#lowerRim)"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              fill="none"
+              opacity="0.55"
+            />
+            {/*
+               Upper lid margin: the one edge that must stay crisp, because it is
+               the boundary light stops at. Thin, dark, and tapering at both ends.
+            */}
+            <path
+              d="M 46 136 C 112 40 208 40 274 136"
+              stroke="#0A1218"
+              strokeOpacity="0.5"
+              strokeWidth="2.6"
               strokeLinecap="round"
               fill="none"
             />
+          </g>
 
-            {/* Iris. */}
-            <g
-              ref={irisRef}
-              data-eye-iris
-              style={{ transformBox: "fill-box", transformOrigin: "center" }}
-            >
-              <circle cx="160" cy="140" r="56" fill="url(#irisShadow)" />
-              <circle cx="160" cy="140" r="46" fill="url(#irisDepth)" />
-              {/* Limbal ring: a darker edge, which is what makes an iris read round. */}
-              <circle
-                cx="160"
-                cy="140"
-                r="45.4"
-                fill="none"
-                stroke="#05090B"
-                strokeOpacity="0.85"
-                strokeWidth="2.2"
-              />
-              {/* Fibres. */}
-              <g stroke="#9FC9DA" strokeWidth="0.9" strokeLinecap="round">
-                {fibres.map((f, i) => (
-                  <line
-                    key={i}
-                    x1={f.x1}
-                    y1={f.y1}
-                    x2={f.x2}
-                    y2={f.y2}
-                    strokeOpacity={f.o}
-                  />
-                ))}
-              </g>
-              {/* A cool wash across the upper iris. */}
-              <circle cx="160" cy="140" r="45" fill="url(#irisLight)" />
-              {/* Pupil. */}
-              <circle cx="160" cy="140" r="19" fill="url(#pupilFill)" />
-              <circle
-                cx="160"
-                cy="140"
-                r="19"
-                fill="none"
-                stroke="#000"
-                strokeOpacity="0.5"
-                strokeWidth="1.4"
-              />
-              {/* Two catchlights: one broad and soft, one sharp. The pair is what
-                  makes the eye look wet rather than painted. */}
-              <circle cx="145" cy="123" r="11.5" fill="#fff" fillOpacity="0.95" />
-              <circle cx="145" cy="123" r="19" fill="#fff" fillOpacity="0.10" />
-              <circle cx="176" cy="158" r="4.2" fill="#fff" fillOpacity="0.5" />
-            </g>
-
-            {/* The lid's shadow falling across the top of the iris. */}
-            <path
-              d="M 40 140 C 110 34 210 34 280 140 C 250 92 200 74 160 74 C 120 74 70 92 40 140 Z"
-              fill="#0B1216"
+          {/* Specular sheen — moves opposite the gaze via the tracking loop. */}
+          <g ref={sheenRef} className="eye-sheen" clipPath="url(#eyeClip)">
+            <ellipse
+              cx="112"
+              cy="96"
+              rx="54"
+              ry="16"
+              fill="#FFFFFF"
               fillOpacity="0.10"
+              transform="rotate(-18 112 96)"
+            />
+            <ellipse
+              cx="212"
+              cy="176"
+              rx="34"
+              ry="10"
+              fill="#D7EFFF"
+              fillOpacity="0.07"
+              transform="rotate(-16 212 176)"
             />
           </g>
         </g>
