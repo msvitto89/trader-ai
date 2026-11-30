@@ -215,7 +215,20 @@ export function Hero() {
             } as React.CSSProperties
           }
         >
-          <HeroEye />
+          <div
+            aria-hidden
+            style={{
+              position: "absolute",
+              left: "50%",
+              top: "var(--eye-anchor)",
+              width: "var(--eye-size)",
+              height: "var(--eye-size)",
+              transform: "translateX(-50%)",
+              pointerEvents: "none",
+            }}
+          >
+            <HeroEye className="z-10" />
+          </div>
           <KineticText
             text="Read the market"
             delay={0.18}
