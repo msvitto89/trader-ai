@@ -595,19 +595,28 @@ a:focus-visible {
    of overwriting each other — the single reason the blink is a CSS class rather
    than another inline style.
 ──────────────────────────────────────────────────────────────────────────── */
-.eye-lid {
-  transform-box: fill-box;
+/* The eye is drawn as two stacked SVGs (sclera behind the headline, cornea in
+   front of it), so nothing may be scaled on only one of them — a blink applied
+   to one layer would tear the eye in half for 90ms. The blink therefore scales
+   BOTH `[data-eye-layer]` elements, from the root, which is why the class lives
+   on `.eye-root` and on its cornea twin rather than on a single group. */
+[data-eye-layer] {
   transform-origin: center;
-  transform: translate(var(--lid-x, 0px), var(--lid-y, 0px)) scaleY(1);
   transition: transform 120ms ease-out;
 }
 
 /* Closing is faster than opening — that asymmetry is what reads as a blink
    rather than a squash. 300ms total with a 90ms close. */
-.eye-lid.eye-blinking {
-  transform: translate(var(--lid-x, 0px), var(--lid-y, 0px)) scaleY(0.04);
+.eye-blinking [data-eye-layer] {
+  transform: scaleY(0.04);
   transition: transform 90ms cubic-bezier(0.45, 0, 0.75, 1);
 }
+
+/* The lid no longer follows the gaze. It used to drift a couple of pixels with
+   the pointer, which was a nice touch on a single drawing — but the eye is now
+   two layers, and only the cornea carries the lid. Moving it alone would slide
+   the front of the eye off the back of it by 2px on every pointer move. The gaze
+   reads as embodied enough from the iris alone. */
 
 .eye-iris {
   transform-box: fill-box;
@@ -630,10 +639,10 @@ a:focus-visible {
 /* Motion-sensitive visitors get a still eye: no blink, no lid follow. The gaze
    still tracks, because a static iris under a moving pointer is uncanny. */
 @media (prefers-reduced-motion: reduce) {
-  .eye-lid {
+  [data-eye-layer] {
     transition: none;
   }
-  .eye-lid.eye-blinking {
+  .eye-blinking [data-eye-layer] {
     transform: none;
     transition: none;
   }

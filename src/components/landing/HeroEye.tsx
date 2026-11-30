@@ -66,8 +66,10 @@ type Pose = { x: number; y: number };
 export function HeroEye() {
   const eyeRef = useRef<HTMLDivElement | null>(null);
   const irisRef = useRef<SVGGElement | null>(null);
-  const lidRef = useRef<SVGGElement | null>(null);
   const sheenRef = useRef<SVGGElement | null>(null);
+  /* The cornea band is a sibling, not a child, so it needs its own handle: the
+     blink has to be applied to both bands or the eye tears. */
+  const corneaRef = useRef<HTMLDivElement | null>(null);
 
   /* Pointer target, in gaze space (-1..1 on each axis). */
   const target = useRef<Pose>({ x: 0, y: 0 });
@@ -89,13 +91,21 @@ export function HeroEye() {
      because it only touches the lid group's scale, not the gaze.
   */
   const blink = useCallback(() => {
-    const lid = lidRef.current;
-    if (!lid) return;
+    /*
+       The blink toggles a class on the eye's root, not on one layer: the eye is
+       drawn as two SVGs now (sclera behind the type, cornea in front of it), and
+       both of them squash. A blink applied to only one layer would tear the eye
+       in half for 90ms.
+    */
+    const roots = [eyeRef.current, corneaRef.current].filter(Boolean) as HTMLDivElement[];
+    if (!roots.length) return;
     const now = performance.now();
     if (now < blinkUntil.current) return;
     blinkUntil.current = now + 260;
-    lid.classList.add("eye-blinking");
-    window.setTimeout(() => lid.classList.remove("eye-blinking"), 300);
+    for (const r of roots) r.classList.add("eye-blinking");
+    window.setTimeout(() => {
+      for (const r of roots) r.classList.remove("eye-blinking");
+    }, 300);
     playBlink();
   }, []);
 
@@ -177,13 +187,6 @@ export function HeroEye() {
       if (iris) {
         iris.style.transform = `translate(${(gx * GAZE_X).toFixed(2)}px, ${(gy * GAZE_Y).toFixed(2)}px)`;
       }
-      /* The lid follows the gaze far less than the iris — a real eye's lids barely
-         move — but that few percent is what makes the look feel embodied. */
-      const lid = lidRef.current;
-      if (lid) {
-        lid.style.setProperty("--lid-x", (gx * 2.2).toFixed(2) + "px");
-        lid.style.setProperty("--lid-y", (gy * 1.5).toFixed(2) + "px");
-      }
       /* The specular sheen travels opposite to the gaze, as a highlight on a
          curved surface does. */
       const sheen = sheenRef.current;
@@ -234,77 +237,103 @@ export function HeroEye() {
 
   return (
     /*
-       An overlay, not a row: no layout participation at all, so the eye can be
-       any size without moving the headline or anything else on the page.
+       Three absolutely-positioned pieces, in three stacking bands, because the
+       headline has to paint between two of them:
+
+         z-10  the bloom and the back of the eye (sclera, vessels, iris, pupil)
+         z-20  the headline — provided by Hero, not by this component
+         z-30  the cornea: glaze, lid shadow, lid margins, specular
+
+       Neither band has a `z-index` on an ancestor that would trap it, so both
+       resolve against the same wrapper as the headline. Nothing here reserves
+       layout space; the wrapper's `--eye-zone` is the only thing the eye costs
+       the page, and it is set in Hero.
+
+       `position: absolute` on the two bands plus the identical `top`/`width` on
+       the two artworks is what keeps them registered: they are the same box in
+       the same coordinates, drawn twice.
     */
-    <div
-      aria-hidden
-      /* No z-index here — it would create a stacking context and trap the eye
-         behind the headline's z-20 instead of beside it. */
-      className="pointer-events-none absolute inset-x-0"
-      style={{ top: "var(--eye-zone)" }}
-    >
-      {/*
-         The halo / gain bloom. On a page this dark a white object has nothing to
-         sit on. Two layers: a wide cool bloom that gives the eye a light source,
-         and a tight warm-white core that lifts the iris off the black.
-      */}
-      {/*
-         The bloom is a single box, not two, and it is a perfect circle.
-
-         Three separate bugs produced the "cut" the bloom used to show:
-
-         1. `blur()` was applied to the box, so the box's own edge got smeared by
-            6px and became visible as a faint square. The blur now lives INSIDE the
-            gradient (soft stops) and the element has no filter at all — there is
-            no edge left to smear.
-         2. The gradient reached full transparency at 78% while the box kept going
-            to 100%, leaving 22% of dead box that the browser still had to resolve.
-            The stops now reach zero exactly at the box's inner corner radius.
-         3. Two overlapping circles gave two different falloff curves, and the beat
-            between them read as a ring. One gradient, one falloff.
-
-         `border-radius: 50%` is what makes it a round light rather than a square
-         one, and the size is capped so the bloom cannot reach the headline and be
-         sliced by the section's `overflow-hidden`.
-      */}
+    <>
       <div
-        className="pointer-events-none absolute left-1/2"
-        style={{
-          top: "var(--eye-anchor)",
-          width: "calc(2.1 * var(--eye-size))",
-          height: "calc(2.1 * var(--eye-size))",
-          /* Centre the bloom on the eye's visual core, not its box. */
-          transform: "translate(-50%, -34%)",
-          borderRadius: "50%",
-          background:
-            "radial-gradient(circle at 50% 50%, rgba(160,226,250,0.17) 0%, rgba(141,220,247,0.105) 22%, rgba(103,190,224,0.055) 40%, rgba(61,143,201,0.026) 56%, rgba(61,143,201,0.009) 70%, rgba(61,143,201,0.002) 84%, rgba(61,143,201,0) 100%)",
-        }}
-      />
-
-      {/*
-         The eye. `--eye-alpha` sets its strength; the lower 30% overlaps the
-         headline by design, and the artwork's alpha ramp is zero there.
-      */}
-      <div
-        ref={eyeRef}
-        data-hero-eye
-        className="eye-root pointer-events-none absolute left-1/2 -translate-x-1/2"
-        style={{
-          top: "var(--eye-anchor)",
-          width: "var(--eye-size)",
-          willChange: "transform",
-        }}
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 z-10"
+        style={{ top: "var(--eye-zone)" }}
       >
-        <div style={{ opacity: "var(--eye-alpha)" }}>
-          <EyeArt
-            irisRef={irisRef}
-            lidRef={lidRef}
-            sheenRef={sheenRef}
-          />
+        {/* The halo / gain bloom. On a page this dark a white object has nothing
+            to sit on, so the bloom is the light source it stands in.
+
+            It is a single box, not two, and it is a perfect circle. Three separate
+            bugs produced the "cut" it used to show:
+
+            1. `blur()` was applied to the box, so the box's own edge got smeared
+               by 6px and became visible as a faint square. The blur now lives
+               INSIDE the gradient (soft stops) and the element has no filter at
+               all — there is no edge left to smear.
+            2. The gradient reached full transparency at 78% while the box kept
+               going to 100%, leaving 22% of dead box the browser still had to
+               resolve. The stops now reach zero exactly at the box's edge.
+            3. Two overlapping circles gave two different falloff curves, and the
+               beat between them read as a ring. One gradient, one falloff. */}
+        <div
+          className="pointer-events-none absolute left-1/2"
+          style={{
+            top: "var(--eye-anchor)",
+            width: "calc(2.1 * var(--eye-size))",
+            height: "calc(2.1 * var(--eye-size))",
+            /* Centre the bloom on the eye's visual core, not its box. */
+            transform: "translate(-50%, -34%)",
+            borderRadius: "50%",
+            background:
+              "radial-gradient(circle at 50% 50%, rgba(160,226,250,0.17) 0%, rgba(141,220,247,0.105) 22%, rgba(103,190,224,0.055) 40%, rgba(61,143,201,0.026) 56%, rgba(61,143,201,0.009) 70%, rgba(61,143,201,0.002) 84%, rgba(61,143,201,0) 100%)",
+          }}
+        />
+
+        {/*
+           The eye's box. Both artwork layers are absolutely positioned inside it,
+           so the box only has to exist once — the cornea band below declares the
+           same box again at the same coordinates.
+        */}
+        <div
+          ref={eyeRef}
+          data-hero-eye
+          className="eye-root pointer-events-none absolute left-1/2 -translate-x-1/2"
+          style={{
+            top: "var(--eye-anchor)",
+            width: "var(--eye-size)",
+            willChange: "transform",
+          }}
+        >
+          <div style={{ opacity: "var(--eye-alpha)" }}>
+            <EyeArt irisRef={irisRef} />
+          </div>
         </div>
       </div>
-    </div>
+
+      {/*
+         The cornea band. Same box, same size, one stacking band higher than the
+         headline. `inset-x-0` and `top: var(--eye-zone)` reproduce the band above
+         exactly; the inner div reproduces the eye's box exactly.
+      */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 z-30"
+        style={{ top: "var(--eye-zone)" }}
+      >
+        <div
+          ref={corneaRef}
+          className="pointer-events-none absolute left-1/2 -translate-x-1/2"
+          style={{
+            top: "var(--eye-anchor)",
+            width: "var(--eye-size)",
+            willChange: "transform",
+          }}
+        >
+          <div style={{ opacity: "var(--eye-alpha)" }}>
+            <EyeCornea sheenRef={sheenRef} />
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
 
@@ -318,15 +347,7 @@ function rnd(i: number, salt = 12.9898) {
   return v - Math.floor(v);
 }
 
-function EyeArt({
-  irisRef,
-  lidRef,
-  sheenRef,
-}: {
-  irisRef: React.Ref<SVGGElement>;
-  lidRef: React.Ref<SVGGElement>;
-  sheenRef: React.Ref<SVGGElement>;
-}) {
+function EyeArt({ irisRef }: { irisRef: React.Ref<SVGGElement> }) {
   const CX = 160;
   const CY = 140;
   const R = 46; // iris radius
@@ -454,8 +475,20 @@ function EyeArt({
     o: 0.03 + rnd(i, 7.7) * 0.07,
   }));
 
+  /*
+     The back half of the eye: sclera, vessels, iris, pupil — everything opaque.
+     The headline paints on top of this and beneath the cornea that follows it,
+     which is what puts the type ON the white of the eye instead of in front of a
+     picture of one.
+  */
   return (
-    <svg viewBox="0 0 320 300" fill="none" aria-hidden className="block w-full overflow-visible">
+      <svg
+        viewBox="0 0 320 300"
+        fill="none"
+        aria-hidden
+        data-eye-layer="under"
+        className="block w-full overflow-visible"
+      >
       <defs>
         {/*
            The alpha ramp. Anchored with `userSpaceOnUse` to the OVAL's extent
@@ -463,7 +496,7 @@ function EyeArt({
            lowest pixel. Many stops with a long thin tail: a band of constant
            falloff draws a visible horizontal line across the eye.
         */}
-        <linearGradient id="eyeFade" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="248">
+        <linearGradient id="u-eyeFade" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="248">
           <stop offset="0" stopColor="#fff" stopOpacity="1" />
           <stop offset="0.26" stopColor="#fff" stopOpacity="1" />
           <stop offset="0.36" stopColor="#fff" stopOpacity="0.99" />
@@ -482,7 +515,7 @@ function EyeArt({
 
         {/* Radial vignette multiplied over the ramp so the alpha contours curve
             with the body instead of ruling a straight line across it. */}
-        <radialGradient id="eyeVignette" gradientUnits="userSpaceOnUse" cx="160" cy="128" r="132">
+        <radialGradient id="u-eyeVignette" gradientUnits="userSpaceOnUse" cx="160" cy="128" r="132">
           <stop offset="0" stopColor="#fff" stopOpacity="1" />
           <stop offset="0.62" stopColor="#fff" stopOpacity="1" />
           <stop offset="0.82" stopColor="#fff" stopOpacity="0.92" />
@@ -492,7 +525,7 @@ function EyeArt({
 
         {/* Sclera: cool at the crown, warm-white through the middle, faintly
             shadowed at the outer corners. */}
-        <radialGradient id="sclera" cx="0.5" cy="0.42" r="0.72">
+        <radialGradient id="u-sclera" cx="0.5" cy="0.42" r="0.72">
           <stop offset="0" stopColor="#FFFFFF" />
           <stop offset="0.42" stopColor="#FBFDFF" />
           <stop offset="0.74" stopColor="#EAF4FB" />
@@ -501,7 +534,7 @@ function EyeArt({
 
         {/* Iris depth: a lit upper-left and a deep lower-right, which is what
             makes a dark disc look like a curved surface. */}
-        <radialGradient id="irisDepth" cx="0.4" cy="0.32" r="0.8">
+        <radialGradient id="u-irisDepth" cx="0.4" cy="0.32" r="0.8">
           <stop offset="0" stopColor="#3C5464" />
           <stop offset="0.32" stopColor="#22303B" />
           <stop offset="0.66" stopColor="#10181E" />
@@ -510,20 +543,20 @@ function EyeArt({
         </radialGradient>
 
         {/* A cool caustic across the top of the iris. */}
-        <radialGradient id="irisGlow" cx="0.38" cy="0.26" r="0.62">
+        <radialGradient id="u-irisGlow" cx="0.38" cy="0.26" r="0.62">
           <stop offset="0" stopColor="#9FE2FB" stopOpacity="0.42" />
           <stop offset="0.55" stopColor="#6FC4E8" stopOpacity="0.12" />
           <stop offset="1" stopColor="#4FA8D0" stopOpacity="0" />
         </radialGradient>
 
-        <radialGradient id="pupil" cx="0.5" cy="0.4" r="0.74">
+        <radialGradient id="u-pupil" cx="0.5" cy="0.4" r="0.74">
           <stop offset="0" stopColor="#0B1116" />
           <stop offset="0.7" stopColor="#020405" />
           <stop offset="1" stopColor="#000000" />
         </radialGradient>
 
         {/* Contact shadow so the iris sits ON the sclera rather than in it. */}
-        <radialGradient id="irisContact" cx="0.5" cy="0.5" r="0.5">
+        <radialGradient id="u-irisContact" cx="0.5" cy="0.5" r="0.5">
           <stop offset="0.62" stopColor="#0A1218" stopOpacity="0.42" />
           <stop offset="0.9" stopColor="#0A1218" stopOpacity="0.12" />
           <stop offset="1" stopColor="#0A1218" stopOpacity="0" />
@@ -532,7 +565,7 @@ function EyeArt({
         {/* Lid shadow, anchored to real y values (34 = crown, 120 = well clear of
             the iris) so it pools under the lid and is gone before the pupil. */}
         <linearGradient
-          id="lidShadow"
+          id="u-lidShadow"
           gradientUnits="userSpaceOnUse"
           x1="0"
           y1="34"
@@ -546,14 +579,14 @@ function EyeArt({
         </linearGradient>
 
         {/* The wet rim of the lower lid. */}
-        <linearGradient id="lowerRim" x1="0" y1="0" x2="0" y2="1">
+        <linearGradient id="u-lowerRim" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#FFFFFF" stopOpacity="0" />
           <stop offset="0.55" stopColor="#FFFFFF" stopOpacity="0.55" />
           <stop offset="1" stopColor="#DCEFFA" stopOpacity="0.9" />
         </linearGradient>
 
         {/* Darker toward both canthi, so the sclera curves away from the light. */}
-        <linearGradient id="cornerShade" x1="0" y1="0" x2="1" y2="0">
+        <linearGradient id="u-cornerShade" x1="0" y1="0" x2="1" y2="0">
           <stop offset="0" stopColor="#7E9AAA" stopOpacity="0.55" />
           <stop offset="0.16" stopColor="#7E9AAA" stopOpacity="0.14" />
           <stop offset="0.5" stopColor="#7E9AAA" stopOpacity="0" />
@@ -561,53 +594,88 @@ function EyeArt({
           <stop offset="1" stopColor="#7E9AAA" stopOpacity="0.55" />
         </linearGradient>
 
-        <linearGradient id="eyeRim" x1="0" y1="0" x2="0" y2="1">
+        {/*
+           The headline band, and the reason the sclera is not simply white.
+
+           White type over a white eye is unreadable — measured at 1.65:1 across
+           the pale wings, which is not "a bit low contrast", it is invisible. But
+           the fix cannot be to stop painting the eye white, because a grey eye
+           stops looking like an eye.
+
+           A real eyeball solves this by itself: at the limbus, where the globe
+           turns away from the viewer, it falls into shadow — the light wraps
+           around a sphere and never reaches the periphery. That is exactly the
+           region the type crosses. So the globe darkens toward its edge and the
+           type sits in the penumbra, with the bright specular core still reading
+           as wet. The shade is a gradient, not a band, so there is no edge to see.
+
+           Its vertical extent is fixed to the eye's own oval, so it darkens the
+           lower globe whatever the type size is, and it fades out before the
+           crown so the lid highlight survives.
+        */}
+        <linearGradient
+          id="u-globeShade"
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1="138"
+          x2="0"
+          y2="220"
+        >
+          <stop offset="0" stopColor="#05121B" stopOpacity="0" />
+          <stop offset="0.14" stopColor="#05121B" stopOpacity="0.10" />
+          <stop offset="0.30" stopColor="#05121B" stopOpacity="0.24" />
+          <stop offset="0.46" stopColor="#05121B" stopOpacity="0.40" />
+          <stop offset="0.62" stopColor="#05121B" stopOpacity="0.56" />
+          <stop offset="0.80" stopColor="#05121B" stopOpacity="0.66" />
+          <stop offset="1" stopColor="#05121B" stopOpacity="0.72" />
+        </linearGradient>
+
+        <linearGradient id="u-eyeRim" x1="0" y1="0" x2="0" y2="1">
           <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.95" />
           <stop offset="0.6" stopColor="#CFEAF9" stopOpacity="0.2" />
           <stop offset="1" stopColor="#CFEAF9" stopOpacity="0" />
         </linearGradient>
 
-        <clipPath id="eyeClip">
+        <clipPath id="u-eyeClip">
           <path d="M 40 140 C 110 34 210 34 280 140 C 210 246 110 246 40 140 Z" />
         </clipPath>
 
-        <mask id="eyeMask" maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="300">
-          <rect x="0" y="0" width="320" height="300" fill="url(#eyeFade)" />
+        <mask id="u-eyeMask" maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="300">
+          <rect x="0" y="0" width="320" height="300" fill="url(#u-eyeFade)" />
           <rect
             x="0"
             y="0"
             width="320"
             height="300"
-            fill="url(#eyeVignette)"
+            fill="url(#u-eyeVignette)"
             style={{ mixBlendMode: "multiply" }}
           />
         </mask>
 
         {/* Just enough blur to take the vector edge off. Too much smears ink past
             the silhouette, which then looks like fog meeting the fade. */}
-        <filter id="eyeSoft" x="-8%" y="-8%" width="116%" height="116%">
+        <filter id="u-eyeSoft" x="-8%" y="-8%" width="116%" height="116%">
           <feGaussianBlur stdDeviation="0.7" />
         </filter>
-        <filter id="irisSoft" x="-20%" y="-20%" width="140%" height="140%">
+        <filter id="u-irisSoft" x="-20%" y="-20%" width="140%" height="140%">
           <feGaussianBlur stdDeviation="0.5" />
         </filter>
         {/* The pupil's soft edge — a hard-edged pupil reads as a sticker. */}
-        <filter id="pupilSoft" x="-30%" y="-30%" width="160%" height="160%">
+        <filter id="u-pupilSoft" x="-30%" y="-30%" width="160%" height="160%">
           <feGaussianBlur stdDeviation="1.4" />
         </filter>
       </defs>
+      <g mask="url(#u-eyeMask)">
 
-      <g mask="url(#eyeMask)">
-        <g ref={lidRef} data-eye-lid className="eye-lid">
           {/* ── Sclera ───────────────────────────────────────────────────── */}
-          <g filter="url(#eyeSoft)">
+          <g filter="url(#u-eyeSoft)">
             <path
               d="M 40 140 C 110 34 210 34 280 140 C 210 246 110 246 40 140 Z"
-              fill="url(#sclera)"
+              fill="url(#u-sclera)"
             />
           </g>
 
-          <g clipPath="url(#eyeClip)">
+          <g clipPath="url(#u-eyeClip)">
             {/*
                The vessels sit on top of the sclera and under everything else, so
                the iris and the lid shadow both cover them correctly.
@@ -639,16 +707,16 @@ function EyeArt({
             */}
             <path
               d="M 40 140 C 110 34 210 34 280 140 C 210 246 110 246 40 140 Z"
-              fill="url(#cornerShade)"
+              fill="url(#u-cornerShade)"
             />
 
             {/* ── Iris ───────────────────────────────────────────────────── */}
             <g ref={irisRef} data-eye-iris className="eye-iris">
               {/* Contact shadow first, so it sits under the iris. */}
-              <circle cx={CX} cy={CY} r={R + 9} fill="url(#irisContact)" />
+              <circle cx={CX} cy={CY} r={R + 9} fill="url(#u-irisContact)" />
 
-              <g filter="url(#irisSoft)">
-                <circle cx={CX} cy={CY} r={R} fill="url(#irisDepth)" />
+              <g filter="url(#u-irisSoft)">
+                <circle cx={CX} cy={CY} r={R} fill="url(#u-irisDepth)" />
               </g>
 
               {/* Limbal ring — the darker edge that makes an iris read round. */}
@@ -694,11 +762,11 @@ function EyeArt({
               </g>
 
               {/* Caustic across the upper iris. */}
-              <circle cx={CX} cy={CY} r={R} fill="url(#irisGlow)" />
+              <circle cx={CX} cy={CY} r={R} fill="url(#u-irisGlow)" />
 
               {/* ── Pupil ────────────────────────────────────────────────── */}
               <g className="eye-pupil">
-                <circle cx={CX} cy={CY} r={19.5} fill="url(#pupil)" filter="url(#pupilSoft)" />
+                <circle cx={CX} cy={CY} r={19.5} fill="url(#u-pupil)" filter="url(#u-pupilSoft)" />
                 <circle
                   cx={CX}
                   cy={CY}
@@ -718,77 +786,261 @@ function EyeArt({
               <circle cx="136" cy="152" r="2.2" fill="#CFEAF9" fillOpacity="0.5" />
             </g>
 
-            {/* ── Lids ─────────────────────────────────────────────────────── */}
-            {/*
-               Upper lid shadow, as a true vertical gradient over the whole eye
-               clipped to its contour.
-
-               It used to be a crescent *path* filled with a bbox-relative
-               gradient. That looks equivalent and is not: the gradient was mapped
-               across the crescent's own bounding box, so instead of falling off
-               with height it laid a ~38-unit solid grey band across the crown —
-               the hard arc that made the eye look like a painted shell. A rect
-               with `userSpaceOnUse` stops falls off where the numbers say it does.
-            */}
-            <rect
-              x="0"
-              y="34"
-              width="320"
-              height="86"
-              fill="url(#lidShadow)"
-              clipPath="url(#eyeClip)"
-            />
-            {/*
-               The wet line of the lower lid: a thin, bright strip sitting just
-               inside the lower contour. It used to be a filled band 40 units deep,
-               which is what gave the whole eye a plastic-shell look — a real
-               waterline is a line, not a rim.
-            */}
+            {/* The globe's own falloff — see `u-globeShade`. Painted last in the
+                back layer, over iris and sclera both. The lower half of a globe
+                turns away from a light that comes from above, and the lower lid
+                shades it too; that shadow is also what lets white type be read
+                across the sclera instead of vanishing into it. */}
             <path
-              d="M 56 156 C 118 232 202 232 264 156"
-              stroke="url(#lowerRim)"
-              strokeWidth="3.2"
-              strokeLinecap="round"
-              fill="none"
-              opacity="0.55"
+              d="M 40 140 C 110 34 210 34 280 140 C 210 246 110 246 40 140 Z"
+              fill="url(#u-globeShade)"
             />
-            {/*
-               Upper lid margin: the one edge that must stay crisp, because it is
-               the boundary light stops at. Thin, dark, and tapering at both ends.
-            */}
-            <path
-              d="M 46 136 C 112 40 208 40 274 136"
-              stroke="#0A1218"
-              strokeOpacity="0.5"
-              strokeWidth="2.6"
-              strokeLinecap="round"
-              fill="none"
-            />
-          </g>
-
-          {/* Specular sheen — moves opposite the gaze via the tracking loop. */}
-          <g ref={sheenRef} className="eye-sheen" clipPath="url(#eyeClip)">
-            <ellipse
-              cx="112"
-              cy="96"
-              rx="54"
-              ry="16"
-              fill="#FFFFFF"
-              fillOpacity="0.10"
-              transform="rotate(-18 112 96)"
-            />
-            <ellipse
-              cx="212"
-              cy="176"
-              rx="34"
-              ry="10"
-              fill="#D7EFFF"
-              fillOpacity="0.07"
-              transform="rotate(-16 212 176)"
-            />
-          </g>
-        </g>
       </g>
-    </svg>
+                </g>
+</svg>
+  );
+}
+
+/*
+   The front half: the cornea, the lid shadow, the lid margins and the specular.
+   This is the only artwork that paints in front of the headline.
+
+   It is its own SVG, in its own stacking context, sized and positioned exactly
+   like the back half — same viewBox, same class, same container — so the two stay
+   registered to the pixel at any width. Both share the same fade mask (duplicated
+   under an `o-` id prefix), so neither can drift from the other's edge.
+*/
+function EyeCornea({ sheenRef }: { sheenRef: React.Ref<SVGGElement> }) {
+  return (
+    <svg
+      viewBox="0 0 320 300"
+      fill="none"
+      aria-hidden
+      data-eye-layer="over"
+      className="block w-full overflow-visible"
+    >
+      <defs>
+        {/*
+           The alpha ramp. Anchored with `userSpaceOnUse` to the OVAL's extent
+           (y 34..248), not the viewBox, so the last stop lands on the oval's
+           lowest pixel. Many stops with a long thin tail: a band of constant
+           falloff draws a visible horizontal line across the eye.
+        */}
+        <linearGradient id="o-eyeFade" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="248">
+          <stop offset="0" stopColor="#fff" stopOpacity="1" />
+          <stop offset="0.26" stopColor="#fff" stopOpacity="1" />
+          <stop offset="0.36" stopColor="#fff" stopOpacity="0.99" />
+          <stop offset="0.44" stopColor="#fff" stopOpacity="0.96" />
+          <stop offset="0.50" stopColor="#fff" stopOpacity="0.90" />
+          <stop offset="0.55" stopColor="#fff" stopOpacity="0.81" />
+          <stop offset="0.59" stopColor="#fff" stopOpacity="0.69" />
+          <stop offset="0.63" stopColor="#fff" stopOpacity="0.55" />
+          <stop offset="0.66" stopColor="#fff" stopOpacity="0.40" />
+          <stop offset="0.685" stopColor="#fff" stopOpacity="0.26" />
+          <stop offset="0.70" stopColor="#fff" stopOpacity="0.14" />
+          <stop offset="0.71" stopColor="#fff" stopOpacity="0.06" />
+          <stop offset="0.72" stopColor="#fff" stopOpacity="0" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+
+        {/* Radial vignette multiplied over the ramp so the alpha contours curve
+            with the body instead of ruling a straight line across it. */}
+        <radialGradient id="o-eyeVignette" gradientUnits="userSpaceOnUse" cx="160" cy="128" r="132">
+          <stop offset="0" stopColor="#fff" stopOpacity="1" />
+          <stop offset="0.62" stopColor="#fff" stopOpacity="1" />
+          <stop offset="0.82" stopColor="#fff" stopOpacity="0.92" />
+          <stop offset="0.93" stopColor="#fff" stopOpacity="0.62" />
+          <stop offset="1" stopColor="#fff" stopOpacity="0.18" />
+        </radialGradient>
+
+        {/* Sclera: cool at the crown, warm-white through the middle, faintly
+            shadowed at the outer corners. */}
+        <radialGradient id="o-sclera" cx="0.5" cy="0.42" r="0.72">
+          <stop offset="0" stopColor="#FFFFFF" />
+          <stop offset="0.42" stopColor="#FBFDFF" />
+          <stop offset="0.74" stopColor="#EAF4FB" />
+          <stop offset="1" stopColor="#CBDCE8" />
+        </radialGradient>
+
+        {/* Iris depth: a lit upper-left and a deep lower-right, which is what
+            makes a dark disc look like a curved surface. */}
+        <radialGradient id="o-irisDepth" cx="0.4" cy="0.32" r="0.8">
+          <stop offset="0" stopColor="#3C5464" />
+          <stop offset="0.32" stopColor="#22303B" />
+          <stop offset="0.66" stopColor="#10181E" />
+          <stop offset="0.9" stopColor="#060B0E" />
+          <stop offset="1" stopColor="#010304" />
+        </radialGradient>
+
+        {/* A cool caustic across the top of the iris. */}
+        <radialGradient id="o-irisGlow" cx="0.38" cy="0.26" r="0.62">
+          <stop offset="0" stopColor="#9FE2FB" stopOpacity="0.42" />
+          <stop offset="0.55" stopColor="#6FC4E8" stopOpacity="0.12" />
+          <stop offset="1" stopColor="#4FA8D0" stopOpacity="0" />
+        </radialGradient>
+
+        <radialGradient id="o-pupil" cx="0.5" cy="0.4" r="0.74">
+          <stop offset="0" stopColor="#0B1116" />
+          <stop offset="0.7" stopColor="#020405" />
+          <stop offset="1" stopColor="#000000" />
+        </radialGradient>
+
+        {/* Contact shadow so the iris sits ON the sclera rather than in it. */}
+        <radialGradient id="o-irisContact" cx="0.5" cy="0.5" r="0.5">
+          <stop offset="0.62" stopColor="#0A1218" stopOpacity="0.42" />
+          <stop offset="0.9" stopColor="#0A1218" stopOpacity="0.12" />
+          <stop offset="1" stopColor="#0A1218" stopOpacity="0" />
+        </radialGradient>
+
+        {/* Lid shadow, anchored to real y values (34 = crown, 120 = well clear of
+            the iris) so it pools under the lid and is gone before the pupil. */}
+        <linearGradient
+          id="o-lidShadow"
+          gradientUnits="userSpaceOnUse"
+          x1="0"
+          y1="34"
+          x2="0"
+          y2="120"
+        >
+          <stop offset="0" stopColor="#0B1A24" stopOpacity="0.20" />
+          <stop offset="0.30" stopColor="#0B1A24" stopOpacity="0.11" />
+          <stop offset="0.65" stopColor="#0B1A24" stopOpacity="0.03" />
+          <stop offset="1" stopColor="#0B1A24" stopOpacity="0" />
+        </linearGradient>
+
+        {/* The wet rim of the lower lid. */}
+        <linearGradient id="o-lowerRim" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#FFFFFF" stopOpacity="0" />
+          <stop offset="0.55" stopColor="#FFFFFF" stopOpacity="0.55" />
+          <stop offset="1" stopColor="#DCEFFA" stopOpacity="0.9" />
+        </linearGradient>
+
+        {/* Darker toward both canthi, so the sclera curves away from the light. */}
+        <linearGradient id="o-cornerShade" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0" stopColor="#7E9AAA" stopOpacity="0.55" />
+          <stop offset="0.16" stopColor="#7E9AAA" stopOpacity="0.14" />
+          <stop offset="0.5" stopColor="#7E9AAA" stopOpacity="0" />
+          <stop offset="0.84" stopColor="#7E9AAA" stopOpacity="0.14" />
+          <stop offset="1" stopColor="#7E9AAA" stopOpacity="0.55" />
+        </linearGradient>
+
+        <linearGradient id="o-eyeRim" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.95" />
+          <stop offset="0.6" stopColor="#CFEAF9" stopOpacity="0.2" />
+          <stop offset="1" stopColor="#CFEAF9" stopOpacity="0" />
+        </linearGradient>
+
+        <clipPath id="o-eyeClip">
+          <path d="M 40 140 C 110 34 210 34 280 140 C 210 246 110 246 40 140 Z" />
+        </clipPath>
+
+        <mask id="o-eyeMask" maskUnits="userSpaceOnUse" x="0" y="0" width="320" height="300">
+          <rect x="0" y="0" width="320" height="300" fill="url(#o-eyeFade)" />
+          <rect
+            x="0"
+            y="0"
+            width="320"
+            height="300"
+            fill="url(#o-eyeVignette)"
+            style={{ mixBlendMode: "multiply" }}
+          />
+        </mask>
+
+        {/* Just enough blur to take the vector edge off. Too much smears ink past
+            the silhouette, which then looks like fog meeting the fade. */}
+        <filter id="o-eyeSoft" x="-8%" y="-8%" width="116%" height="116%">
+          <feGaussianBlur stdDeviation="0.7" />
+        </filter>
+        <filter id="o-irisSoft" x="-20%" y="-20%" width="140%" height="140%">
+          <feGaussianBlur stdDeviation="0.5" />
+        </filter>
+        {/* The pupil's soft edge — a hard-edged pupil reads as a sticker. */}
+        <filter id="o-pupilSoft" x="-30%" y="-30%" width="160%" height="160%">
+          <feGaussianBlur stdDeviation="1.4" />
+        </filter>
+        {/* Cornea: the faint glaze the headline is read through. */}
+        <radialGradient id="o-cornea" cx="0.44" cy="0.34" r="0.78">
+          <stop offset="0" stopColor="#DFF3FD" stopOpacity="0.13" />
+          <stop offset="0.55" stopColor="#CFEAF9" stopOpacity="0.07" />
+          <stop offset="1" stopColor="#A8D2E8" stopOpacity="0.02" />
+        </radialGradient>
+        <linearGradient id="o-corneaGloss" x1="0" y1="0" x2="0.4" y2="1">
+          <stop offset="0" stopColor="#FFFFFF" stopOpacity="0.16" />
+          <stop offset="0.6" stopColor="#FFFFFF" stopOpacity="0.05" />
+          <stop offset="1" stopColor="#FFFFFF" stopOpacity="0" />
+        </linearGradient>
+      </defs>
+      <g mask="url(#o-eyeMask)">
+            {/* ── Cornea ───────────────────────────────────────────────────── */}
+            {/*
+               The front surface of the eye, and the ONLY part of the artwork that
+               paints in front of the headline. It is deliberately almost clear: a
+               faint cool glaze over the whole oval plus the glossy patch, which is
+               what reads as glass sitting between you and the type. Anything
+               heavier would stop being a cornea and start being a white veil.
+            */}
+            <path
+              d="M 40 140 C 110 34 210 34 280 140 C 210 246 110 246 40 140 Z"
+              fill="url(#o-cornea)"
+            />
+            <g clipPath="url(#o-eyeClip)">
+              <ellipse
+                cx="118"
+                cy="104"
+                rx="62"
+                ry="30"
+                fill="url(#o-corneaGloss)"
+                transform="rotate(-24 118 104)"
+              />
+            </g>
+
+            <g clipPath="url(#o-eyeClip)">
+              {/* Pooled shadow under the upper lid, so the crown of the eye stays
+                  dark even though the sclera beneath it is bright. */}
+              <rect x="0" y="34" width="320" height="86" fill="url(#o-lidShadow)" />
+              {/* Lower waterline: a line, not a filled rim. */}
+              <path
+                d="M 56 156 C 118 232 202 232 264 156"
+                stroke="url(#o-lowerRim)"
+                strokeWidth="3.2"
+                strokeLinecap="round"
+                fill="none"
+                opacity="0.55"
+              />
+              {/* Upper lid margin: the crisp edge light stops at. */}
+              <path
+                d="M 46 136 C 112 40 208 40 274 136"
+                stroke="#0A1218"
+                strokeOpacity="0.5"
+                strokeWidth="2.6"
+                strokeLinecap="round"
+                fill="none"
+              />
+            </g>
+
+            {/* Specular sheen — travels opposite the gaze, as a highlight on a
+                curved surface does. */}
+            <g ref={sheenRef} className="eye-sheen" clipPath="url(#o-eyeClip)">
+              <ellipse
+                cx="112"
+                cy="96"
+                rx="54"
+                ry="16"
+                fill="#FFFFFF"
+                fillOpacity="0.10"
+                transform="rotate(-18 112 96)"
+              />
+              <ellipse
+                cx="212"
+                cy="176"
+                rx="34"
+                ry="10"
+                fill="#D7EFFF"
+                fillOpacity="0.07"
+                transform="rotate(-16 212 176)"
+              />
+            </g>
+      </g>
+      </svg>
   );
 }

@@ -193,24 +193,43 @@ export function Hero() {
               "--eye-oval-top": "calc(0.113 * var(--eye-h))",
               "--eye-oval-h": "calc(0.714 * var(--eye-h))",
               /*
-                 70% of the eye above the headline's top edge, 30% behind it — and
                  `--eye-air` is the breathing room between the badge and the first
                  pixel of the eye, since the artwork's box starts above its ink.
               */
               "--eye-air": "28px",
               /*
-                 Negative on purpose: the eye's box starts ABOVE the headline's top
-                 edge, by exactly 70% of the oval plus the artwork's own top margin.
-                 The oval's bottom then lands 30% of its height below that edge.
+                 HOW MUCH OF THE EYE SITS ABOVE THE HEADLINE, as a fraction of the
+                 oval's height. This one number is the whole relationship between
+                 the type and the eye, and it is used twice — once to place the eye
+                 and once to reserve room for it — so the two can never disagree:
+
+                   eye ink top   = wrapper top + --eye-air
+                   headline top  = wrapper top + EYE_OVERLAP × oval + --eye-air
+
+                 eye. Tuned against the artwork, not guessed: the iris is a circle of
+                 radius 46 at (160,140) in the 320×300 viewBox, so its lower limbus
+                 falls at 0.55 of the eye's height, which is 0.77 of the oval. Below
+                 that line the eye is sclera — white — which is the band this number
+                 has to point at. 0.56 put the type across the pupil; 0.66 still
+                 clipped the bottom of the iris; 0.71 lands the first line on the
+                 sclera's lower band with the pupil, iris and catchlight all clear
+                 above it, and the lower lid and cornea passing in front of it.
               */
-              "--eye-anchor": "calc(-1 * (0.70 * var(--eye-oval-h) + var(--eye-oval-top)))",
+              "--eye-overlap": "0.71",
+              /*
+                 Negative on purpose: the eye's box starts ABOVE the headline's top
+                 edge, by the overlap of the oval plus the artwork's own top margin.
+              */
+              "--eye-anchor":
+                "calc(-1 * (var(--eye-overlap) * var(--eye-oval-h) + var(--eye-oval-top)))",
               /*
                  Layout duty, and the ONLY thing the eye does to the page: reserve
                  the eye's top edge with air above it, so the headline below stays
                  clear of the badge pill at every size. Measured from the ink, not
                  guessed — the eye's own top margin in the artwork is subtracted.
               */
-              "--eye-zone": "calc(0.70 * var(--eye-oval-h) + var(--eye-air))",
+              "--eye-zone":
+                "calc(var(--eye-overlap) * var(--eye-oval-h) + var(--eye-air))",
               "--headline-h": "clamp(52px, 6.7vw, 100px)",
             } as React.CSSProperties
           }
