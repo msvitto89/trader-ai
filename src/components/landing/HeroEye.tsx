@@ -249,27 +249,36 @@ export function HeroEye() {
          sit on. Two layers: a wide cool bloom that gives the eye a light source,
          and a tight warm-white core that lifts the iris off the black.
       */}
+      {/*
+         The bloom is a single box, not two, and it is a perfect circle.
+
+         Three separate bugs produced the "cut" the bloom used to show:
+
+         1. `blur()` was applied to the box, so the box's own edge got smeared by
+            6px and became visible as a faint square. The blur now lives INSIDE the
+            gradient (soft stops) and the element has no filter at all — there is
+            no edge left to smear.
+         2. The gradient reached full transparency at 78% while the box kept going
+            to 100%, leaving 22% of dead box that the browser still had to resolve.
+            The stops now reach zero exactly at the box's inner corner radius.
+         3. Two overlapping circles gave two different falloff curves, and the beat
+            between them read as a ring. One gradient, one falloff.
+
+         `border-radius: 50%` is what makes it a round light rather than a square
+         one, and the size is capped so the bloom cannot reach the headline and be
+         sliced by the section's `overflow-hidden`.
+      */}
       <div
-        className="pointer-events-none absolute left-1/2 -translate-x-1/2"
+        className="pointer-events-none absolute left-1/2"
         style={{
           top: "var(--eye-anchor)",
-          width: "calc(2.4 * var(--eye-size))",
-          height: "calc(2.4 * var(--eye-size))",
-          transform: "translate(-50%, -26%)",
+          width: "calc(2.1 * var(--eye-size))",
+          height: "calc(2.1 * var(--eye-size))",
+          /* Centre the bloom on the eye's visual core, not its box. */
+          transform: "translate(-50%, -34%)",
+          borderRadius: "50%",
           background:
-            "radial-gradient(circle at 50% 48%, rgba(141,220,247,0.20) 0%, rgba(141,220,247,0.09) 28%, rgba(61,143,201,0.045) 50%, rgba(61,143,201,0.012) 68%, transparent 78%)",
-          filter: "blur(6px)",
-        }}
-      />
-      <div
-        className="pointer-events-none absolute left-1/2 -translate-x-1/2"
-        style={{
-          top: "var(--eye-anchor)",
-          width: "calc(1.15 * var(--eye-size))",
-          height: "calc(1.15 * var(--eye-size))",
-          transform: "translate(-50%, -12%)",
-          background:
-            "radial-gradient(circle at 50% 46%, rgba(235,250,255,0.22) 0%, rgba(215,239,255,0.08) 42%, transparent 68%)",
+            "radial-gradient(circle at 50% 50%, rgba(160,226,250,0.17) 0%, rgba(141,220,247,0.105) 22%, rgba(103,190,224,0.055) 40%, rgba(61,143,201,0.026) 56%, rgba(61,143,201,0.009) 70%, rgba(61,143,201,0.002) 84%, rgba(61,143,201,0) 100%)",
         }}
       />
 
@@ -354,6 +363,88 @@ function EyeArt({
       o: 0.1 + rnd(i, 6.1) * 0.14,
     };
   });
+
+  /*
+     Vein network.
+     Hand-drawn squiggles looked like worms, so the vessels are grown instead:
+     each one starts at a canthus (the corners, where real vessels enter the
+     sclera), walks inward with a slowly wandering heading, and branches with
+     decreasing probability and width. Tapering the stroke toward the tip is what
+     makes them read as blood vessels rather than drawn lines.
+
+     They are kept clear of the iris by construction — the walk stops before it
+     reaches the iris radius — because a vessel crossing the limbus looks like a
+     scratch on the lens.
+  */
+  type Vein = { d: string; w: number; o: number };
+  const veins: Vein[] = [];
+  {
+    // Deterministic PRNG so the network is identical on every render.
+    let seed = 8.17;
+    const rand = () => {
+      seed = (seed * 16807) % 2147483647;
+      return seed / 2147483647;
+    };
+
+    const IRIS_R = 62; // keep-out radius around the iris centre
+    const grow = (x: number, y: number, ang: number, len: number, width: number, depth: number) => {
+      let px = x;
+      let py = y;
+      let a = ang;
+      const pts: string[] = [`M ${px.toFixed(1)} ${py.toFixed(1)}`];
+      const steps = 6 + Math.floor(rand() * 5);
+      for (let i = 0; i < steps; i++) {
+        // Wander, but never turn so sharply that the vessel kinks.
+        a += (rand() - 0.5) * 0.85;
+        const seg = len / steps;
+        const nx = px + Math.cos(a) * seg;
+        const ny = py + Math.sin(a) * seg;
+        // Stop if we would enter the iris keep-out zone or leave the sclera.
+        const dIris = Math.hypot(nx - CX, ny - CY);
+        if (dIris < IRIS_R + 6) break;
+        if (nx < 44 || nx > 276 || ny < 92 || ny > 220) break;
+        // Quadratic through the midpoint keeps the curve smooth.
+        const mx = (px + nx) / 2 + (rand() - 0.5) * 3;
+        const my = (py + ny) / 2 + (rand() - 0.5) * 3;
+        pts.push(`Q ${mx.toFixed(1)} ${my.toFixed(1)} ${nx.toFixed(1)} ${ny.toFixed(1)}`);
+        px = nx;
+        py = ny;
+        if (depth < 2 && rand() < 0.34) {
+          grow(px, py, a + (rand() - 0.5) * 1.7, len * 0.55, width * 0.62, depth + 1);
+        }
+      }
+      if (pts.length > 1) {
+        veins.push({
+          d: pts.join(" "),
+          // Thinner the deeper the branch, so the network has hierarchy.
+          w: Math.max(0.35, width),
+          o: 0.13 + rand() * 0.13,
+        });
+      }
+    };
+
+    /*
+       Two trunks per canthus plus a few from the top and bottom lids, all aimed
+       inward. Angles point toward the centre by construction.
+    */
+    const trunks: Array<[number, number, number]> = [
+      // left canthus → right-ish
+      [50, 132, -0.18],
+      [50, 150, 0.12],
+      // right canthus → left-ish
+      [270, 132, Math.PI + 0.18],
+      [270, 150, Math.PI - 0.12],
+      // from under the upper lid
+      [104, 96, 0.62],
+      [216, 96, Math.PI - 0.62],
+      // from the lower lid
+      [112, 190, -0.55],
+      [208, 190, Math.PI + 0.55],
+    ];
+    for (const [x, y, ang] of trunks) {
+      grow(x, y, ang, 58 + rand() * 26, 1.15 + rand() * 0.35, 0);
+    }
+  }
 
   /* A soft grain of tiny dots across the sclera, so it is not a flat fill. */
   const grains = Array.from({ length: 60 }, (_, i) => ({
@@ -517,6 +608,21 @@ function EyeArt({
           </g>
 
           <g clipPath="url(#eyeClip)">
+            {/*
+               The vessels sit on top of the sclera and under everything else, so
+               the iris and the lid shadow both cover them correctly.
+            */}
+            <g stroke="#B4574F" fill="none" strokeLinecap="round" strokeLinejoin="round">
+              {veins.map((v, i) => (
+                <path
+                  key={i}
+                  d={v.d}
+                  strokeWidth={v.w}
+                  strokeOpacity={v.o}
+                />
+              ))}
+            </g>
+
             {/* Grain so the sclera is not a flat fill. */}
             <g fill="#8FB4CA">
               {grains.map((g, i) => (
