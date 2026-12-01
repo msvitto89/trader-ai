@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useRef } from "react";
-import { armEyeAudio, playBlink } from "./eye/Sound";
 
 /**
  * HeroEye — a large, always-present eye that watches the cursor.
@@ -106,7 +105,6 @@ export function HeroEye() {
     window.setTimeout(() => {
       for (const r of roots) r.classList.remove("eye-blinking");
     }, 300);
-    playBlink();
   }, []);
 
   /* ── the tracking loop ───────────────────────────────────────────────────── */
@@ -228,12 +226,6 @@ export function HeroEye() {
     schedule();
     return () => window.clearTimeout(id);
   }, [blink]);
-
-  useEffect(() => {
-    /* Audio stays gated on a genuine gesture; the blink tick is the only cue. */
-    const disarm = armEyeAudio();
-    return disarm;
-  }, []);
 
   return (
     /*
