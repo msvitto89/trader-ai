@@ -590,34 +590,11 @@ a:focus-visible {
    these rules carry everything the loop does NOT write, so the two never fight
    over the same property.
 
-   `--lid-x` / `--lid-y` are written per frame by the loop (a few px of lid
-   follow). `scaleY` is left to the blink so the two transforms compose instead
-   of overwriting each other — the single reason the blink is a CSS class rather
-   than another inline style.
+   Neither lid drift nor blinking is animated in CSS any more: the lid stopped
+   following the pointer when the artwork split into two layers, and the blink
+   was removed outright. The only transforms on the eye now come from the rAF
+   loop, so there is nothing here that can fight it over the same property.
 ──────────────────────────────────────────────────────────────────────────── */
-/* The eye is drawn as two stacked SVGs (sclera behind the headline, cornea in
-   front of it), so nothing may be scaled on only one of them — a blink applied
-   to one layer would tear the eye in half for 90ms. The blink therefore scales
-   BOTH `[data-eye-layer]` elements, from the root, which is why the class lives
-   on `.eye-root` and on its cornea twin rather than on a single group. */
-[data-eye-layer] {
-  transform-origin: center;
-  transition: transform 120ms ease-out;
-}
-
-/* Closing is faster than opening — that asymmetry is what reads as a blink
-   rather than a squash. 300ms total with a 90ms close. */
-.eye-blinking [data-eye-layer] {
-  transform: scaleY(0.04);
-  transition: transform 90ms cubic-bezier(0.45, 0, 0.75, 1);
-}
-
-/* The lid no longer follows the gaze. It used to drift a couple of pixels with
-   the pointer, which was a nice touch on a single drawing — but the eye is now
-   two layers, and only the cornea carries the lid. Moving it alone would slide
-   the front of the eye off the back of it by 2px on every pointer move. The gaze
-   reads as embodied enough from the iris alone. */
-
 .eye-iris {
   transform-box: fill-box;
   transform-origin: center;
@@ -636,16 +613,9 @@ a:focus-visible {
   will-change: transform;
 }
 
-/* Motion-sensitive visitors get a still eye: no blink, no lid follow. The gaze
+/* Motion-sensitive visitors get a still eye: no blink, no pupil pulse. The gaze
    still tracks, because a static iris under a moving pointer is uncanny. */
 @media (prefers-reduced-motion: reduce) {
-  [data-eye-layer] {
-    transition: none;
-  }
-  .eye-blinking [data-eye-layer] {
-    transform: none;
-    transition: none;
-  }
   .eye-pupil {
     transition: none;
   }

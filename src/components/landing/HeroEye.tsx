@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useRef } from "react";
+import { useEffect, useRef } from "react";
 
 /**
  * HeroEye — a large, always-present eye that watches the cursor.
@@ -66,9 +66,6 @@ export function HeroEye() {
   const eyeRef = useRef<HTMLDivElement | null>(null);
   const irisRef = useRef<SVGGElement | null>(null);
   const sheenRef = useRef<SVGGElement | null>(null);
-  /* The cornea band is a sibling, not a child, so it needs its own handle: the
-     blink has to be applied to both bands or the eye tears. */
-  const corneaRef = useRef<HTMLDivElement | null>(null);
 
   /* Pointer target, in gaze space (-1..1 on each axis). */
   const target = useRef<Pose>({ x: 0, y: 0 });
@@ -80,32 +77,6 @@ export function HeroEye() {
   const lastPointer = useRef<{ x: number; y: number; t: number } | null>(null);
   const raf = useRef<number | null>(null);
   const lastFrame = useRef<number>(0);
-  /* Suppresses the blink cursor so a blink and the tracking loop never fight. */
-  const blinkUntil = useRef(0);
-
-  /*
-     The blink stays, because an eye that never blinks reads as a video paused on
-     one frame. It is now autonomous instead of scripted: a random interval, a
-     higher chance of a double blink, and it never interrupts a look in progress
-     because it only touches the lid group's scale, not the gaze.
-  */
-  const blink = useCallback(() => {
-    /*
-       The blink toggles a class on the eye's root, not on one layer: the eye is
-       drawn as two SVGs now (sclera behind the type, cornea in front of it), and
-       both of them squash. A blink applied to only one layer would tear the eye
-       in half for 90ms.
-    */
-    const roots = [eyeRef.current, corneaRef.current].filter(Boolean) as HTMLDivElement[];
-    if (!roots.length) return;
-    const now = performance.now();
-    if (now < blinkUntil.current) return;
-    blinkUntil.current = now + 260;
-    for (const r of roots) r.classList.add("eye-blinking");
-    window.setTimeout(() => {
-      for (const r of roots) r.classList.remove("eye-blinking");
-    }, 300);
-  }, []);
 
   /* ── the tracking loop ───────────────────────────────────────────────────── */
   useEffect(() => {
@@ -211,22 +182,6 @@ export function HeroEye() {
     };
   }, []);
 
-  /* ── autonomous blinking ─────────────────────────────────────────────────── */
-  useEffect(() => {
-    let id: number;
-    const schedule = () => {
-      /* 3.2–7.5s between blinks, with a 22% chance of a quick double blink. */
-      const gap = 3200 + Math.random() * 4300;
-      id = window.setTimeout(() => {
-        blink();
-        if (Math.random() < 0.22) window.setTimeout(blink, 260);
-        schedule();
-      }, gap);
-    };
-    schedule();
-    return () => window.clearTimeout(id);
-  }, [blink]);
-
   return (
     /*
        Three absolutely-positioned pieces, in three stacking bands, because the
@@ -312,7 +267,6 @@ export function HeroEye() {
         style={{ top: "var(--eye-zone)" }}
       >
         <div
-          ref={corneaRef}
           className="pointer-events-none absolute left-1/2 -translate-x-1/2"
           style={{
             top: "var(--eye-anchor)",
