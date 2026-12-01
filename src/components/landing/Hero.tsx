@@ -64,11 +64,10 @@ export function Hero() {
       /*
          `z-0` here is load-bearing: the fixed nav lives at z-50 in its own tree,
          and without a stacking context of its own the hero's z-10 eye and z-30
-         hover trigger were able to paint over the nav — the badge pill and its
-         ping dot ended up drawn across the nav's bottom edge. A stacking context
-         on the section pins every one of those layers beneath it.
+         hover trigger were able to paint over the nav. A stacking context on the
+         section pins every one of those layers beneath it.
       */
-      className="relative z-0 flex min-h-screen flex-col items-center justify-start overflow-hidden px-6 pb-20 pt-[104px]"
+      className="relative z-0 flex min-h-screen flex-col items-center justify-start overflow-hidden px-6 pb-20 pt-20"
     >
       {/* 1 — interactive candle field: the artwork, and the subject */}
       <div
@@ -111,16 +110,6 @@ export function Hero() {
 
       {/* 5 — type */}
       <div className="relative flex w-full max-w-7xl flex-col items-center">
-        <FadeInUp distance={18} duration={0.9}>
-          <span className="mb-9 inline-flex items-center gap-2.5 rounded-full border border-white/10 bg-white/[0.04] px-3.5 py-1.5 text-[11.5px] font-medium text-gray-300 backdrop-blur-md">
-            <span className="relative flex size-1.5">
-              <span className="absolute inline-flex size-full animate-ping rounded-full bg-accent opacity-60" />
-              <span className="relative inline-flex size-1.5 rounded-full bg-accent" />
-            </span>
-            Market analysis, not market promises
-          </span>
-        </FadeInUp>
-
         {/*
            The headline, with the eye behind it.
 
@@ -130,15 +119,15 @@ export function Hero() {
            eye being pasted over it with a fake gradient.
 
            The top padding is what makes room for the eye. Without it the eye would
-           have to live in the 36px gap between the badge above and the headline,
-           which cannot hold anything large enough to be the subject. The space is
-           reserved whether or not the eye is showing, so the headline never moves
-           and nothing around it reflows when the eye pops.
+           have to live in the gap between the nav and the headline, which cannot
+           hold anything large enough to be the subject. The space is reserved
+           whether or not the eye is showing, so the headline never moves and
+           nothing around it reflows when the eye pops.
         */}
         {/*
            The eye's size and the room reserved for it are one decision, so they
            live in one place. `--eye-zone` is the height the eye is guaranteed: the
-           badge above eats most of the section's own padding, which left the
+           fixed nav eats most of the section's own top padding, which left the
            headline only a few dozen pixels of air on a 900px-tall screen, far too
            little for anything that is meant to be the subject.
 
@@ -193,8 +182,10 @@ export function Hero() {
               "--eye-oval-top": "calc(0.113 * var(--eye-h))",
               "--eye-oval-h": "calc(0.714 * var(--eye-h))",
               /*
-                 `--eye-air` is the breathing room between the badge and the first
+                 `--eye-air` is the breathing room between the nav and the first
                  pixel of the eye, since the artwork's box starts above its ink.
+                 It was 28px while a badge sat under the nav; with the badge gone
+                 the nav is the only thing above the eye, so it stays small.
               */
               "--eye-air": "28px",
               /*
@@ -225,7 +216,7 @@ export function Hero() {
               /*
                  Layout duty, and the ONLY thing the eye does to the page: reserve
                  the eye's top edge with air above it, so the headline below stays
-                 clear of the badge pill at every size. Measured from the ink, not
+                 clear of the fixed nav at every size. Measured from the ink, not
                  guessed — the eye's own top margin in the artwork is subtracted.
               */
               "--eye-zone":
