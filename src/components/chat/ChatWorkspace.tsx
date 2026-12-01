@@ -104,7 +104,15 @@ export function ChatWorkspace() {
   const remaining = usage?.chatsLimit != null ? Math.max(0, usage.chatsLimit - (usage.chatsUsedToday ?? 0)) : null;
 
   return (
-    <div className="flex h-[calc(100vh-7.5rem)] flex-col sm:h-[calc(100vh-8.5rem)]">
+    /*
+       The height must subtract everything above and below this column, and that
+       differs by breakpoint: on a phone the shell adds a 48px header, 16px of
+       top padding and a 96px bottom pad that reserves room for the fixed tab
+       bar — 160px total. The old 7.5rem (120px) left the composer 40px too
+       tall, so it slid underneath the tab bar and the disclaimer overlapped the
+       input. `dvh` also keeps it correct when the mobile URL bar collapses.
+    */
+    <div className="flex h-[calc(100dvh-10rem)] flex-col sm:h-[calc(100dvh-8.5rem)]">
       {/* header */}
       <div className="flex items-center justify-between gap-3 border-b border-hairline pb-2.5">
         <div className="flex items-center gap-2">
@@ -226,7 +234,7 @@ export function ChatWorkspace() {
               }}
               rows={1}
               placeholder="Ask about an instrument, a setup, or your own trading…"
-              className="max-h-32 min-h-[32px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[12.5px] text-ink placeholder:text-ink-4 focus:outline-none"
+              className="max-h-32 min-h-[36px] flex-1 resize-none bg-transparent px-1.5 py-1.5 text-[14px] text-ink placeholder:text-ink-4 focus:outline-none pointer-coarse:min-h-11 pointer-coarse:text-[15px]"
               style={{ height: "auto" }}
               onInput={(e) => {
                 const el = e.currentTarget;
@@ -238,12 +246,12 @@ export function ChatWorkspace() {
               onClick={() => void send()}
               disabled={!input.trim() || sending}
               aria-label="Send message"
-              className="flex size-8 shrink-0 items-center justify-center rounded-[6px] bg-accent text-accent-ink transition-opacity disabled:opacity-35"
+              className="flex size-8 shrink-0 items-center justify-center rounded-[6px] bg-accent text-accent-ink transition-opacity disabled:opacity-35 pointer-coarse:size-11"
             >
               <ArrowUp className="size-4" strokeWidth={2.4} />
             </button>
           </div>
-          <p className="mt-1.5 text-center text-[9.5px] text-ink-4">
+          <p className="mt-1.5 text-center text-[10.5px] text-ink-3">
             Analysis and educational information only — not investment advice, and not a guarantee of results.
           </p>
         </div>

@@ -33,9 +33,16 @@ const VARIANTS: Record<Variant, string> = {
     "bg-transparent text-ink border border-hairline-2 hover:border-[#3a4049] hover:bg-surface-2",
 };
 
+/*
+   Touch targets. A 32px-tall control is fine under a mouse and too small under a
+   thumb, so the heights are expressed with `pointer-coarse:` — the desktop
+   density is untouched and touch devices get the 44px minimum. This is done
+   here, once, rather than sprinkled through call sites: every button in the
+   product inherits it.
+*/
 const SIZES: Record<Size, string> = {
-  sm: "h-8 px-3 text-[12.5px] rounded-[6px] gap-1.5",
-  md: "h-9.5 px-4 text-[13px] rounded-[7px] gap-2",
+  sm: "h-8 pointer-coarse:h-11 px-3 text-[12.5px] rounded-[6px] gap-1.5",
+  md: "h-9.5 pointer-coarse:h-11 px-4 text-[13px] rounded-[7px] gap-2",
   lg: "h-11 px-5 text-[13.5px] rounded-[8px] gap-2",
 };
 
@@ -151,11 +158,18 @@ export function SectionHeading({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex items-end justify-between gap-4 mb-4">
-      <div>
+    /*
+       `flex-wrap` plus a shrinkable text column is what stops the action button
+       from being pushed off the right edge. Without `min-w-0` the text column
+       keeps its min-content width and wins the fight, so the button was being
+       jammed against — and past — the panel edge on every narrow screen. Below
+       `sm` the action now drops onto its own line instead of colliding.
+    */
+    <div className="mb-4 flex flex-wrap items-end justify-between gap-x-4 gap-y-3">
+      <div className="min-w-0 flex-1 basis-[min(100%,28rem)]">
         {eyebrow && <div className="eyebrow mb-1.5">{eyebrow}</div>}
         <h1 className="text-[19px] font-semibold tracking-[-0.015em] text-ink">{title}</h1>
-        {description && <p className="text-[12.5px] text-ink-2 mt-1 max-w-2xl leading-relaxed">{description}</p>}
+        {description && <p className="mt-1 max-w-2xl text-[12.5px] leading-relaxed text-ink-2">{description}</p>}
       </div>
       {action && <div className="shrink-0">{action}</div>}
     </div>
@@ -258,10 +272,18 @@ export function Field({
   suffix?: string;
 }) {
   return (
-    <label className="block" htmlFor={htmlFor}>
-      <span className="flex items-baseline justify-between gap-2 mb-1.5">
-        <span className="text-[11.5px] font-medium text-ink-2">{label}</span>
-        {suffix && <span className="text-[10.5px] text-ink-4 tnum">{suffix}</span>}
+    /*
+       `min-w-0` matters: as a grid item a field otherwise keeps its content's
+       min-content width, which is how a long numeric value used to force its
+       column wider than the space available and clip the input's own text.
+       The label row is allowed to truncate its suffix rather than push outwards.
+    */
+    <label className="block min-w-0" htmlFor={htmlFor}>
+      <span className="mb-1.5 flex items-baseline justify-between gap-2">
+        <span className="shrink-0 text-[11.5px] font-medium text-ink-2">{label}</span>
+        {suffix && (
+          <span className="min-w-0 truncate text-right text-[10.5px] text-ink-4 tnum">{suffix}</span>
+        )}
       </span>
       {children}
       {hint && !error && <span className="block text-[10.5px] text-ink-4 mt-1 leading-relaxed">{hint}</span>}
@@ -271,7 +293,7 @@ export function Field({
 }
 
 export const inputClass =
-  "w-full h-9.5 rounded-[7px] border border-hairline-2 bg-surface-2 px-2.5 text-[13px] text-ink placeholder:text-ink-4 focus:border-[#3d444e] focus:outline-none transition-colors tnum";
+  "w-full h-9.5 pointer-coarse:h-11 rounded-[7px] border border-hairline-2 bg-surface-2 px-2.5 text-[13px] text-ink placeholder:text-ink-4 min-w-0 focus:border-[#3d444e] focus:outline-none transition-colors tnum";
 
 export function Input({ className, ...props }: InputHTMLAttributes<HTMLInputElement>) {
   return <input {...props} className={cn(inputClass, className)} />;
@@ -380,9 +402,20 @@ export function ChoiceGrid<T extends string>({
   const multi = Array.isArray(value);
   const selected = multi ? value : value ? [value] : [];
   return (
+    /*
+       `repeat(N, minmax(0,1fr))` alone still lets a label set a floor: the
+       tracks can shrink but the button's own `px-3` plus an unbreakable word
+       like "Commodities" makes the whole grid wider than its parent, which is
+       what pushed the scanner's filter panel past the panel edge on a phone.
+       `repeat(auto-fit, minmax(min(100%, 92px), 1fr))` collapses the column
+       count by itself when there is no room, and the button keeps its label
+       whole rather than overflowing.
+    */
     <div
       className="grid gap-2"
-      style={{ gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))` }}
+      style={{
+        gridTemplateColumns: `repeat(auto-fit, minmax(min(100%, ${columns >= 4 ? 104 : 140}px), 1fr))`,
+      }}
     >
       {options.map((opt) => {
         const active = selected.includes(opt.value);
@@ -401,7 +434,7 @@ export function ChoiceGrid<T extends string>({
               }
             }}
             className={cn(
-              "group rounded-[8px] border px-3 py-2.5 text-left transition-colors",
+              "group min-w-0 rounded-[8px] border px-3 py-2.5 text-left transition-colors",
               active
                 ? "border-accent/60 bg-accent-soft"
                 : "border-hairline-2 bg-surface-2 hover:border-[#3a4049]",
@@ -538,10 +571,35 @@ export function Segmented<T extends string>({
   ariaLabel?: string;
 }) {
   return (
+    /*
+       A segmented control can be wider than a phone. It used to be an
+       `inline-flex` box in a wrapping row, so on a narrow screen the whole
+       control simply ran past the container and its last options were clipped
+       with no way to reach them. `max-w-full` + `overflow-x-auto` makes the
+       control scroll inside its own frame instead: the border and the selected
+       pill stay put, and every option remains reachable by swiping the control.
+       `shrink-0` on the options stops flexbox from squeezing them instead.
+    */
     <div
       role="tablist"
       aria-label={ariaLabel}
-      className={cn("inline-flex items-center gap-0.5 rounded-[7px] border border-hairline bg-surface-2 p-0.5", className)}
+      className={cn(
+        /*
+           A segmented control is a run of short labels, and on a phone the run
+           can be wider than the screen. Scrolling it inside its own frame was
+           the first attempt and it was wrong: with the scrollbar hidden and the
+           cut happening mid-label, the control reads as a broken layout rather
+           than as something you can swipe, so "Aggressive" looked like a
+           rendering fault instead of an option.
+
+           It now WRAPS. Nothing is ever hidden, every option is visible and
+           tappable at any width, and on desktop — where it fits on one line —
+           wrapping never triggers, so the control looks exactly as it did.
+           `items-stretch` keeps the pills the same height per row.
+        */
+        "inline-flex max-w-full flex-wrap items-stretch gap-0.5 rounded-[7px] border border-hairline bg-surface-2 p-0.5",
+        className,
+      )}
     >
       {options.map((opt) => (
         <button
@@ -551,8 +609,12 @@ export function Segmented<T extends string>({
           disabled={opt.disabled}
           onClick={() => onChange(opt.value)}
           className={cn(
-            "rounded-[5px] font-medium transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed",
-            size === "sm" ? "px-2 py-1 text-[11px]" : "px-2.5 py-1.5 text-[12px]",
+            "shrink-0 rounded-[5px] font-medium transition-colors whitespace-nowrap disabled:opacity-40 disabled:cursor-not-allowed",
+            /* A segmented control is a run of adjacent targets, so each one has to
+               be thumb-sized on touch; the visual height only grows there. */
+            size === "sm"
+              ? "px-2 py-1 text-[11px] pointer-coarse:min-h-10 pointer-coarse:px-3"
+              : "px-2.5 py-1.5 text-[12px] pointer-coarse:min-h-10 pointer-coarse:px-3.5",
             value === opt.value ? "bg-surface-3 text-ink shadow-[0_1px_0_#00000040]" : "text-ink-3 hover:text-ink-2",
           )}
         >
@@ -575,7 +637,18 @@ export function Tabs<T extends string>({
   className?: string;
 }) {
   return (
-    <div className={cn("flex items-center gap-5 border-b border-hairline", className)} role="tablist">
+    /*
+       Tabs wrap rather than shrink. With five settings tabs ("Preferences",
+       "Risk", "Watchlists", "Plan & billing", "Account") the row overflows a
+       390px viewport, and the flex children were allowed to shrink, so labels
+       broke mid-word — "Watchlist / s" and "Plan / & / billing" on three lines —
+       and the last tab sat off-screen. `whitespace-nowrap` protects each label
+       and `flex-wrap` puts the surplus on a second row where it stays tappable.
+    */
+    <div
+      className={cn("flex flex-wrap items-center gap-x-5 gap-y-1 border-b border-hairline", className)}
+      role="tablist"
+    >
       {tabs.map((t) => (
         <button
           key={t.value}
@@ -583,7 +656,7 @@ export function Tabs<T extends string>({
           aria-selected={value === t.value}
           onClick={() => onChange(t.value)}
           className={cn(
-            "relative -mb-px pb-2.5 pt-1 text-[12.5px] font-medium transition-colors",
+            "relative -mb-px whitespace-nowrap pb-2.5 pt-1 text-[12.5px] font-medium transition-colors pointer-coarse:min-h-11 pointer-coarse:min-w-11",
             value === t.value ? "text-ink" : "text-ink-3 hover:text-ink-2",
           )}
         >

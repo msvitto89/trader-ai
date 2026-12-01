@@ -119,7 +119,7 @@ export function JournalWorkspace() {
             ))}
           </div>
 
-          <div className="grid gap-3 lg:grid-cols-[1fr_360px]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_360px]">
             {/* Entries */}
             <div className="space-y-3 lg:order-1">
               <Panel
@@ -175,7 +175,7 @@ export function JournalWorkspace() {
                             </td>
                             <td className="text-ink-3">{STYLE_LABEL[e.strategy] ?? e.strategy}</td>
                             <td>
-                              <button onClick={() => void remove(e.id)} className="p-1 text-ink-4 hover:text-bear" aria-label="Delete entry">
+                              <button onClick={() => void remove(e.id)} className="inline-flex size-8 items-center justify-center rounded-[5px] text-ink-4 transition-colors hover:text-bear pointer-coarse:size-11" aria-label="Delete entry">
                                 <Trash2 className="size-3" strokeWidth={1.8} />
                               </button>
                             </td>

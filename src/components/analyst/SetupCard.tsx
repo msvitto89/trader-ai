@@ -164,7 +164,7 @@ export function SetupCard({
         {compact && (
           <Link
             href={`/app/analyst?symbol=${encodeURIComponent(setup.symbol)}`}
-            className="ml-auto inline-flex items-center gap-1 text-[11px] text-accent hover:underline"
+            className="ml-auto inline-flex items-center gap-1 text-[11px] text-accent hover:underline pointer-coarse:min-h-10"
           >
             Full analysis
             <ChevronRight className="size-3" strokeWidth={2} />

@@ -173,7 +173,7 @@ export function ChartsWorkspace() {
                   onClick={() => setTimeframe(tf)}
                   title={locked ? "Available on Pro" : undefined}
                   className={cn(
-                    "flex items-center gap-1 rounded-[4px] px-1.5 py-1 text-[11px]",
+                    "flex items-center gap-1 rounded-[4px] px-1.5 py-1 text-[11px] pointer-coarse:min-h-10 pointer-coarse:px-2.5",
                     timeframe === tf ? "bg-surface-3 text-ink" : "text-ink-3 hover:text-ink-2",
                     locked && "cursor-not-allowed opacity-40",
                   )}
@@ -194,7 +194,7 @@ export function ChartsWorkspace() {
         </div>
       </div>
 
-      <div className="grid gap-3 lg:grid-cols-[1fr_248px]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_248px]">
         <Panel
           dense
           title={`${symbol} · ${TIMEFRAME_LABEL[timeframe]}`}
@@ -282,7 +282,7 @@ function ToggleChip({ active, onClick, label }: { active: boolean; onClick: () =
       onClick={onClick}
       aria-pressed={active}
       className={cn(
-        "inline-flex items-center gap-1 rounded-[4px] px-1.5 py-1 text-[10.5px] transition-colors",
+        "inline-flex items-center gap-1 rounded-[4px] px-1.5 py-1 text-[10.5px] transition-colors pointer-coarse:min-h-10 pointer-coarse:px-2.5",
         active ? "bg-surface-3 text-ink" : "text-ink-4 hover:text-ink-3",
       )}
     >

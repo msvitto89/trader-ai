@@ -103,7 +103,7 @@ export function ScannerWorkspace() {
 
       {/* Filters */}
       <div className="panel mb-3 p-3">
-        <div className="grid gap-3 lg:grid-cols-[1.3fr_auto_auto]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1.3fr)_auto_auto]">
           <div>
             <div className="eyebrow mb-1.5">Markets</div>
             <ChoiceGrid

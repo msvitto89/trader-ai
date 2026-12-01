@@ -178,14 +178,14 @@ export function HomeWorkspace() {
             </div>
           </div>
 
-          <div className="grid gap-3 lg:grid-cols-[1.35fr_1fr]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)]">
             {/* ── Opportunities ─────────────────────────────── */}
             <div className="space-y-3">
               <Panel
                 title="What to watch today"
                 subtitle="Setups that cleared confluence, plus structural levels worth marking"
                 action={
-                  <Link href="/app/signals" className="text-[10.5px] text-accent hover:underline">
+                  <Link href="/app/signals" className="inline-flex items-center text-[11px] text-accent hover:underline pointer-coarse:min-h-11">
                     All signals
                   </Link>
                 }
@@ -290,7 +290,7 @@ export function HomeWorkspace() {
                 title="Your account"
                 subtitle="Paper trading performance"
                 action={
-                  <Link href="/app/portfolio" className="text-[10.5px] text-accent hover:underline">
+                  <Link href="/app/portfolio" className="inline-flex items-center text-[11px] text-accent hover:underline pointer-coarse:min-h-11">
                     Details
                   </Link>
                 }
@@ -375,7 +375,7 @@ export function HomeWorkspace() {
                   <UsageMeter label="Copilot messages" used={data.usage.chatsUsedToday} limit={data.usage.chatsLimit} />
                   <Link
                     href="/app/settings?tab=billing"
-                    className="mt-2 inline-flex items-center gap-1 text-[10.5px] text-accent hover:underline"
+                    className="mt-2 inline-flex items-center gap-1 text-[11px] text-accent hover:underline pointer-coarse:min-h-11"
                   >
                     Compare plans
                     <ArrowRight className="size-2.5" strokeWidth={2.4} />

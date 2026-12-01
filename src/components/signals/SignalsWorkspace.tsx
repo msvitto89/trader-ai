@@ -240,7 +240,7 @@ export function SignalsWorkspace() {
                           await api.del("/api/alerts", { id: rule.id }).catch(() => {});
                           void loadAlerts();
                         }}
-                        className="p-1 text-ink-4 hover:text-bear"
+                        className="inline-flex size-8 items-center justify-center rounded-[5px] text-ink-4 transition-colors hover:text-bear pointer-coarse:size-11"
                         aria-label="Delete alert"
                       >
                         <Trash2 className="size-3.5" strokeWidth={1.8} />

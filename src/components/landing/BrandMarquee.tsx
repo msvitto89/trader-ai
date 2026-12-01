@@ -35,23 +35,30 @@ export function BrandMarquee() {
 
   return (
     <div className="mt-24">
-      <p className="mb-8 text-center text-[13px] font-medium text-gray-500">
+      <p className="mb-8 text-center text-[13px] font-medium text-gray-400">
         Trusted by traders running a process
       </p>
+      {/*
+         The mask is wider on a phone: at 390px a 12% fade meant roughly 47px of
+         ramp on each side, which is narrower than a single logo, so the first
+         brand was cut through the middle of its word ("…field") instead of
+         fading out. `clamp()` keeps the ramp proportional but never smaller than
+         one label, so a word is always either fully inside or fully faded.
+      */}
       <div
         className="relative overflow-hidden"
         style={{
           maskImage:
-            "linear-gradient(to right, transparent, black 12%, black 88%, transparent)",
+            "linear-gradient(to right, transparent, black clamp(56px, 14%, 220px), black calc(100% - clamp(56px, 14%, 220px)), transparent)",
           WebkitMaskImage:
-            "linear-gradient(to right, transparent, black 12%, black 88%, transparent)",
+            "linear-gradient(to right, transparent, black clamp(56px, 14%, 220px), black calc(100% - clamp(56px, 14%, 220px)), transparent)",
         }}
       >
         <div className="marquee-track flex w-max items-center">
           {track.map((brand, index) => (
             <div
               key={`${brand.name}-${index}`}
-              className="flex flex-shrink-0 items-center gap-2.5 px-8 text-gray-500"
+              className="flex flex-shrink-0 items-center gap-2.5 px-8 text-gray-400/80"
             >
               <svg
                 viewBox="0 0 24 24"

@@ -154,7 +154,11 @@ export function AppShell({ children }: { children: ReactNode }) {
             <div className="relative h-full w-[268px] border-r border-hairline bg-[#0c0d10] rise">
               <div className="flex items-center justify-between px-3 py-3">
                 <BrandMark />
-                <button onClick={() => setMobileOpen(false)} className="p-1.5 text-ink-3" aria-label="Close">
+                <button
+                  onClick={() => setMobileOpen(false)}
+                  className="inline-flex size-11 items-center justify-center rounded-[6px] text-ink-3 hover:bg-surface-2"
+                  aria-label="Close"
+                >
                   <X className="size-4" />
                 </button>
               </div>
@@ -166,7 +170,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                       key={item.href}
                       href={item.href}
                       className={cn(
-                        "flex items-center gap-2.5 rounded-[6px] px-2.5 py-2.5 text-[13px]",
+                        "flex min-h-11 items-center gap-2.5 rounded-[6px] px-2.5 py-2.5 text-[13px]",
                         active ? "bg-surface-2 text-ink" : "text-ink-3",
                       )}
                     >
@@ -185,10 +189,10 @@ export function AppShell({ children }: { children: ReactNode }) {
 
         {/* ── Main ─────────────────────────────────────────────── */}
         <div className="lg:pl-[228px]">
-          <header className="sticky top-0 z-30 flex h-12 items-center justify-between gap-3 border-b border-hairline bg-canvas/90 px-3 backdrop-blur-md sm:px-5">
+          <header className="sticky top-0 z-30 flex h-12 pointer-coarse:h-14 items-center justify-between gap-3 border-b border-hairline bg-canvas/90 px-3 backdrop-blur-md sm:px-5">
             <div className="flex items-center gap-2 min-w-0">
               <button
-                className="p-1.5 text-ink-2 lg:hidden"
+                className="-ml-1 inline-flex size-11 items-center justify-center rounded-[6px] text-ink-2 hover:bg-surface-2 lg:hidden"
                 onClick={() => setMobileOpen(true)}
                 aria-label="Open menu"
               >
@@ -221,7 +225,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               </LinkButton>
               <Link
                 href="/app/chat"
-                className="inline-flex items-center justify-center rounded-[6px] bg-accent p-2 text-accent-ink sm:hidden"
+                className="inline-flex size-11 items-center justify-center rounded-[6px] bg-accent text-accent-ink sm:hidden"
                 aria-label="Open AI copilot"
               >
                 <Brain className="size-4" strokeWidth={2} />
@@ -293,11 +297,11 @@ export function AppShell({ children }: { children: ReactNode }) {
 
 function BrandMark({ compact }: { compact?: boolean }) {
   return (
-    <Link href="/app" className="flex items-center gap-2">
-      <span className="flex size-6 items-center justify-center rounded-[5px] bg-accent text-[11px] font-bold text-accent-ink">
+    <Link href="/app" className="flex shrink-0 items-center gap-2 pointer-coarse:min-h-11">
+      <span className="flex size-6 shrink-0 items-center justify-center rounded-[5px] bg-accent text-[11px] font-bold text-accent-ink">
         T
       </span>
-      <span className={cn("font-semibold tracking-[0.08em]", compact ? "text-[12px]" : "text-[13px]")}>
+      <span className={cn("whitespace-nowrap font-semibold tracking-[0.08em]", compact ? "text-[12px]" : "text-[13px]")}>
         TRADIA <span className="text-accent">AI</span>
       </span>
     </Link>

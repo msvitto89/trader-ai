@@ -177,14 +177,20 @@ export function MarketExplorer() {
 
         {/* Style switcher */}
         <FadeInUp delay={0.12}>
-          <div className="mt-4 flex items-center justify-center gap-1">
+          {/*
+             `flex-wrap` + a horizontal gutter. Four style labels fit on one line
+             on a desktop and do not on a phone; without wrapping the row simply
+             ran off both edges of the viewport, so "Scalping" and "Long term"
+             were half outside the screen and looked like a clipping bug.
+          */}
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-1 px-4">
             {STYLES.map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setStyle(item.id)}
                 aria-pressed={style === item.id}
-                className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors ${
+                className={`rounded-full px-3 py-1.5 text-[11.5px] font-medium transition-colors pointer-coarse:min-h-10 pointer-coarse:px-3.5 ${
                   style === item.id
                     ? "bg-white text-black"
                     : "text-gray-500 hover:text-gray-200"
@@ -214,7 +220,7 @@ export function MarketExplorer() {
               </div>
             )}
 
-            <div className="grid lg:grid-cols-[1.1fr_0.9fr]">
+            <div className="grid grid-cols-[minmax(0,1fr)] lg:grid-cols-[minmax(0,1.1fr)_minmax(0,0.9fr)]">
               {/* Left: bias + matrix */}
               <div className="border-b border-white/[0.06] p-6 sm:p-8 lg:border-b-0 lg:border-r">
                 <div className="flex flex-wrap items-start justify-between gap-3">

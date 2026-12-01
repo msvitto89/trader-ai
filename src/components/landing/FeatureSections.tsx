@@ -114,7 +114,7 @@ export function ProductShowcase() {
           <div className="relative overflow-hidden rounded-3xl border border-white/10 bg-[#0c0d10]">
             <div className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-accent/40 to-transparent" />
 
-            <div className="grid gap-0 lg:grid-cols-[1.15fr_0.85fr]">
+            <div className="grid grid-cols-[minmax(0,1fr)] gap-0 lg:grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)]">
               {/* Left: the analysis */}
               <div className="border-b border-white/[0.06] p-6 sm:p-8 lg:border-b-0 lg:border-r">
                 <div className="flex flex-wrap items-center justify-between gap-3">

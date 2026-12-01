@@ -31,14 +31,16 @@ export function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <Link
       href="/"
-      className="group flex items-center gap-2.5 text-white"
+      className="group flex shrink-0 items-center gap-2.5 text-white"
       aria-label="TRADIA AI home"
     >
-      <span className="flex size-9 items-center justify-center rounded-[10px] border border-white/10 bg-white/[0.04] text-accent transition-colors group-hover:border-accent/40">
+      <span className="flex size-9 shrink-0 items-center justify-center rounded-[10px] border border-white/10 bg-white/[0.04] text-accent transition-colors group-hover:border-accent/40">
         <LogoMark className="size-[18px]" />
       </span>
+      {/* `whitespace-nowrap` is load-bearing: without it the wordmark broke
+          across two lines (TRADIA, then AI) inside the 768px header. */}
       {!compact && (
-        <span className="text-[13.5px] font-semibold tracking-[0.14em]">
+        <span className="whitespace-nowrap text-[13.5px] font-semibold tracking-[0.14em]">
           TRADIA<span className="text-gray-500"> AI</span>
         </span>
       )}

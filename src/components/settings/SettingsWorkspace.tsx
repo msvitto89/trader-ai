@@ -267,7 +267,7 @@ export function SettingsWorkspace() {
                     <Star className="size-3 text-accent" fill="currentColor" strokeWidth={0} />
                     {s}
                   </Link>
-                  <button onClick={() => void toggleWatch(s)} className="p-1 text-ink-4 hover:text-bear" aria-label={`Remove ${s}`}>
+                  <button onClick={() => void toggleWatch(s)} className="inline-flex size-8 items-center justify-center rounded-[5px] text-ink-4 transition-colors hover:text-bear pointer-coarse:size-11" aria-label={`Remove ${s}`}>
                     <Trash2 className="size-3" strokeWidth={1.8} />
                   </button>
                 </div>

@@ -139,7 +139,7 @@ export function PortfolioWorkspace() {
       )}
 
       {hasData && (
-        <div className="mt-3 grid gap-3 lg:grid-cols-[1.5fr_1fr]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1.5fr)_minmax(0,1fr)]">
           <div className="space-y-3">
             <Panel title="Equity curve" subtitle="Realised plus current unrealised, from your paper ledger">
               <EquityCurve points={p.equityCurve} starting={p.startingEquity} />

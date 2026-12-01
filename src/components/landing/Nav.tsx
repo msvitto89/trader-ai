@@ -58,10 +58,10 @@ export function Nav() {
           : "border-b border-transparent bg-transparent"
       }`}
     >
-      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-6">
+      <div className="mx-auto flex h-16 max-w-7xl items-center justify-between gap-3 px-4 sm:gap-4 sm:px-6">
         <Logo />
 
-        <nav className="hidden items-center gap-8 md:flex">
+        <nav className="hidden items-center gap-7 lg:flex">
           {LINKS.map((link) => (
             <a
               key={link.href}
@@ -77,13 +77,20 @@ export function Nav() {
         <div className="flex items-center gap-2">
           <Link
             href="/login"
-            className="hidden text-[13px] font-medium text-gray-300 transition-colors hover:text-white sm:block"
+            className="hidden whitespace-nowrap text-[13px] font-medium text-gray-300 transition-colors hover:text-white sm:block"
           >
             Sign in
           </Link>
           <Link
             href="/register"
-            className="rounded-full bg-white px-5 py-2.5 text-[13px] font-semibold text-black transition-transform duration-200 hover:scale-[1.02] active:scale-[0.99]"
+            /*
+               Below ~375px the logo (140px) + this CTA (124px) + the menu
+               button (44px) + gutters exceed the viewport, and the menu button
+               was pushed off-screen — which made every page unreachable. The
+               CTA is only hidden at those widths; the sheet below already
+               carries "Create free account", so nothing is lost.
+             */
+            className="max-[359px]:hidden whitespace-nowrap rounded-full bg-white px-3.5 py-2.5 text-[13px] font-semibold sm:px-5 text-black transition-transform duration-200 hover:scale-[1.02] active:scale-[0.99]"
           >
             Get started
           </Link>
@@ -92,7 +99,7 @@ export function Nav() {
             aria-label={open ? "Close menu" : "Open menu"}
             aria-expanded={open}
             onClick={() => setOpen((v) => !v)}
-            className="ml-1 flex size-9 items-center justify-center rounded-full border border-white/10 text-white md:hidden"
+            className="ml-1 flex size-11 items-center justify-center rounded-full border border-white/10 text-white lg:hidden"
           >
             {open ? <X className="size-4" /> : <Menu className="size-4" />}
           </button>
@@ -101,7 +108,14 @@ export function Nav() {
 
       {/* Mobile sheet */}
       <div
-        className={`overflow-hidden border-white/[0.06] transition-[max-height,opacity] duration-400 ease-out md:hidden ${
+        /*
+           Opaque background on the sheet itself. The header only becomes
+           `bg-black/80` once scrolled, so an opened menu over the top of the
+           hero left the headline and body copy showing through the link list —
+           the links were legible but the page behind them was not suppressed,
+           which read as a stacking bug rather than as a menu.
+        */
+        className={`overflow-hidden border-white/[0.06] bg-[#08090b] transition-[max-height,opacity] duration-400 ease-out lg:hidden ${
           open ? "max-h-96 border-t opacity-100" : "max-h-0 opacity-0"
         }`}
       >

@@ -171,7 +171,7 @@ export function RiskWorkspace() {
         description="Enter your levels and the calculator returns position size, dollar risk, reward-to-risk and portfolio heat. If the stop is hit, you know the exact cost."
       />
 
-      <div className="grid gap-3 lg:grid-cols-[1fr_1.05fr]">
+      <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.05fr)]">
         {/* ── Inputs ────────────────────────────────────────── */}
         <div className="space-y-3">
           <Panel title="Trade parameters">
@@ -223,7 +223,7 @@ export function RiskWorkspace() {
                     key={r}
                     onClick={() => setRiskPct(String(r))}
                     className={cn(
-                      "rounded-[4px] px-1.5 py-0.5 text-[10.5px] tnum",
+                      "rounded-[4px] px-1.5 py-0.5 text-[10.5px] tnum pointer-coarse:min-h-10 pointer-coarse:px-2.5",
                       Math.abs(Number(riskPct) - r) < 0.001 ? "bg-accent-soft text-accent" : "text-ink-3 hover:text-ink-2",
                     )}
                   >
@@ -233,7 +233,16 @@ export function RiskWorkspace() {
               </div>
 
               <div className="hairline-x pt-3">
-                <div className="grid grid-cols-3 gap-2">
+                {/*
+                   Three fixed columns held "67627.64" at 13px, which cannot fit:
+                   the last digit was clipped, and the clipped glyph read as a
+                   stray "C" at the end of every price. The columns are now
+                   intrinsically sized with a floor wide enough for a six-figure
+                   price, and they collapse to two on narrow screens instead of
+                   squeezing the text. `min-w-0` on the fields keeps the input
+                   from setting a hard floor of its own.
+                */}
+                <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,7.5rem),1fr))] gap-2">
                   <Field label="Entry" suffix={price ? `mark ${fmtPrice(price, symbol)}` : undefined}>
                     <NumericInput value={entry} onValueChange={setEntry} />
                   </Field>
@@ -252,7 +261,7 @@ export function RiskWorkspace() {
                       key={p}
                       onClick={() => applyStopPct(p)}
                       disabled={!entry}
-                      className="rounded-[4px] px-1.5 py-0.5 text-[10.5px] text-ink-3 hover:bg-surface-2 hover:text-ink-2 disabled:opacity-40"
+                      className="rounded-[4px] px-1.5 py-0.5 text-[10.5px] text-ink-3 hover:bg-surface-2 hover:text-ink-2 disabled:opacity-40 pointer-coarse:min-h-10 pointer-coarse:px-2.5"
                     >
                       {p}%
                     </button>

@@ -10,7 +10,7 @@ export default async function AuthLayout({ children }: { children: React.ReactNo
   const data = describeMarketData();
 
   return (
-    <div className="grid min-h-screen lg:grid-cols-[1.1fr_1fr]">
+    <div className="grid grid-cols-[minmax(0,1fr)] min-h-screen lg:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
       {/* Left: brand panel */}
       <div className="relative hidden flex-col justify-between overflow-hidden border-r border-hairline p-8 lg:flex">
         <div className="pointer-events-none absolute inset-0 grid-texture opacity-50" />

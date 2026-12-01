@@ -201,7 +201,7 @@ export function AnalystWorkspace() {
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={() => setPickerOpen(true)}
-              className="flex items-center gap-2 rounded-[7px] border border-hairline-2 bg-surface-2 px-2.5 py-2 text-left hover:border-[#3a4049]"
+              className="flex items-center gap-2 rounded-[7px] border border-hairline-2 bg-surface-2 px-2.5 py-2 text-left hover:border-[#3a4049] pointer-coarse:min-h-11"
             >
               <span className="text-[13.5px] font-semibold tracking-[-0.01em]">{symbol}</span>
               <span className="text-[11px] text-ink-3">{instrument?.name}</span>
@@ -253,7 +253,7 @@ export function AnalystWorkspace() {
           <button
             onClick={() => changeTimeframe(null)}
             className={cn(
-              "rounded-[4px] px-1.5 py-0.5 text-[11px]",
+              "rounded-[4px] px-1.5 py-0.5 text-[11px] pointer-coarse:min-h-10 pointer-coarse:px-2.5",
               activeTf === null ? "bg-surface-3 text-ink" : "text-ink-3 hover:text-ink-2",
             )}
           >
@@ -268,7 +268,7 @@ export function AnalystWorkspace() {
                 onClick={() => changeTimeframe(tf)}
                 title={locked ? "Upgrade to Pro for all seven timeframes" : undefined}
                 className={cn(
-                  "flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[11px]",
+                  "flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[11px] pointer-coarse:min-h-10 pointer-coarse:px-2.5",
                   activeTf === tf ? "bg-surface-3 text-ink" : "text-ink-3 hover:text-ink-2",
                   locked && "cursor-not-allowed opacity-40",
                 )}
@@ -317,7 +317,7 @@ export function AnalystWorkspace() {
 
       {/* ── Idle state with chart ────────────────────────────── */}
       {!analysis && !analysing && (
-        <div className="grid gap-3 lg:grid-cols-[1.6fr_1fr]">
+        <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)]">
           <Panel
             title={`${symbol} · ${TIMEFRAME_LABEL[activeTf ?? "1h"]}`}
             subtitle={series ? `${series.source === "demo" ? "DEMO DATA" : "Live"} · ${series.candles.length} bars` : "Loading price data…"}
@@ -448,7 +448,7 @@ export function AnalystWorkspace() {
             </div>
           </div>
 
-          <div className="grid gap-3 lg:grid-cols-[1.55fr_1fr]">
+          <div className="grid grid-cols-[minmax(0,1fr)] gap-3 lg:grid-cols-[minmax(0,1.55fr)_minmax(0,1fr)]">
             {/* Left column */}
             <div className="space-y-3">
               {/* Bias explanation */}
@@ -472,7 +472,7 @@ export function AnalystWorkspace() {
                 subtitle="Higher timeframes set direction; lower timeframes only set timing"
                 action={
                   usage?.analysesLimit != null && (
-                    <Link href="/app/settings?tab=billing" className="inline-flex items-center gap-1 text-[10.5px] text-accent hover:underline">
+                    <Link href="/app/settings?tab=billing" className="inline-flex items-center gap-1 text-[10.5px] text-accent hover:underline pointer-coarse:min-h-10">
                       <Lock className="size-3" strokeWidth={2} />
                       {analysis.hiddenTimeframes.length} more on Pro
                     </Link>
