@@ -265,8 +265,31 @@ export function CandleField() {
 
   return (
     <div className="pointer-events-none absolute inset-0 overflow-hidden">
-      {/* Warm wash — light without a sun */}
-      <div className="absolute left-1/2 top-[58%] size-[52rem] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[radial-gradient(circle,rgba(215,239,255,0.10),rgba(215,239,255,0.03)_46%,transparent_72%)] blur-[24px]" />
+      {/*
+         Warm wash — light without a sun.
+
+         It is an ellipse, not a circle, and that is the whole fix. A circular
+         disc of any opacity has a recognisable outline: the eye reads the
+         curvature as a rim, and once you see the rim the disc stops looking like
+         light and starts looking like a dark shape lying on the candles. This
+         was reported twice as a "dark halo" over the chart area on a scrolled
+         mobile viewport.
+
+         Three notes on how it got here:
+         1. `blur(24px)` on the box was removed. A CSS filter operates on the
+            element's own box, so it smears the boundary between the disc and the
+            page; the softness lives in the gradient stops instead and the element
+            carries no filter at all. (The eye's halo had the same bug.)
+         2. The old gradient reached `transparent` at 72% while the box ran to
+            100%, leaving a dead outer band for the browser to resolve. The stops
+            now fall monotonically to zero exactly at the element's edge.
+         3. A fixed `52rem` box was wider than a phone viewport, so the left and
+            right arcs fell outside the frame and only the bottom arc stayed on
+            screen — which is exactly the crescent that got reported. It now
+            stretches with the viewport (`190vw`, capped) and is far flatter than
+            it is tall, so there is no bottom arc to see.
+      */}
+      <div className="absolute left-1/2 top-[54%] h-[min(46rem,120vh)] w-[min(120rem,190vw)] -translate-x-1/2 -translate-y-1/2 rounded-[50%] bg-[radial-gradient(closest-side,rgba(215,239,255,0.10)_0%,rgba(215,239,255,0.073)_20%,rgba(215,239,255,0.044)_38%,rgba(215,239,255,0.022)_55%,rgba(215,239,255,0.009)_71%,rgba(215,239,255,0.003)_86%,rgba(215,239,255,0)_100%)]" />
 
       {/*
          Chart grid. Masked so it only exists where candles exist: unmasked, its
