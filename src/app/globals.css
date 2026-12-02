@@ -159,6 +159,45 @@ input[type="number"] {
   animation: tradia-rise 0.32s cubic-bezier(0.2, 0.7, 0.2, 1) both;
 }
 
+/* ─────────────────────────────────────────────────────────────
+   Kinetic headline entrance
+
+   Fill mode is `both` on purpose. `backwards` would hold the "from" state
+   through the delay and then hand control back to the base rule, and
+   `forwards` would only apply after the first frame — in both cases the base
+   state is what the reader sees if the animation never starts. With `both`,
+   the resting state (visible) is what the cascade commits to, and the animation
+   only ever *adds* the entrance on top of it. That is what makes the headline
+   safe on a refresh: markup is visible, and stays visible, even if the
+   animation is dropped.
+   ───────────────────────────────────────────────────────────── */
+@keyframes kinetic-rise {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 118%, 0) rotate(3deg);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+
+/* `animation-fill-mode: both` keeps the resting state as "visible". Scroll
+   parallax is applied through the standalone `translate` property (set inline
+   by KineticText), which is independent of `transform` — so the entrance
+   animation and the parallax never overwrite each other. */
+.kinetic-word {
+  animation: kinetic-rise 1100ms cubic-bezier(0.16, 1, 0.3, 1) both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kinetic-word {
+    animation: none !important;
+    opacity: 1 !important;
+    transform: none !important;
+  }
+}
+
 @keyframes tradia-pulse {
   0%,
   100% {

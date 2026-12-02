@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, type ElementType, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ElementType, type ReactNode } from "react";
 import { gsap } from "gsap";
 import { ScrollTrigger } from "gsap/ScrollTrigger";
 
@@ -14,6 +14,18 @@ import { ScrollTrigger } from "gsap/ScrollTrigger";
  * Reveals are one-shot: they never replay on scroll-up, which reads as noise
  * on a page this dense. Reduced-motion users get the final state immediately.
  */
+
+/**
+ * `useLayoutEffect` on the client, `useEffect` on the server (where there is no
+ * layout to read). The distinction matters here: the blanking below has to
+ * happen before the browser paints. React hydration runs after the first paint,
+ * so a plain `useEffect` that sets `opacity: 0` can be seen — the server markup
+ * paints visible, then the effect hides it, then the tween brings it back. That
+ * is a visible flash, and on a mid-page refresh (where the browser restores
+ * scroll and these sections are already on screen) it is a bad one.
+ */
+const useIsomorphicLayoutEffect =
+  typeof window !== "undefined" ? useLayoutEffect : useEffect;
 
 function prefersReduced(): boolean {
   return (
@@ -46,7 +58,7 @@ export function FadeInUp({
 }: FadeInUpProps) {
   const ref = useRef<HTMLElement | null>(null);
 
-  useEffect(() => {
+  useIsomorphicLayoutEffect(() => {
     const el = ref.current;
     if (!el) return;
 

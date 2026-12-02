@@ -10,9 +10,6 @@ import { useEffect, useRef } from "react";
  *   - entrance: letters rise through a mask in sequence
  *   - scroll:    the line drifts apart slightly as the hero leaves the viewport
  *
- * Letter spacing is animated via transform/opacity only (plus a bounded
- * font-weight step), which keeps this off the layout path during scroll.
- *
  * ── why the mask lives on the word and not on the letter ────────────────────
  * The entrance is a rise *through* a mask, so the letter needs an `overflow:
  * hidden` box around it. Putting that box on every character — the obvious
@@ -27,8 +24,24 @@ import { useEffect, useRef } from "react";
  * So the clip is one box per WORD. Words are already `whitespace-nowrap`, so a
  * word stays a single line at every width; lines can only break between words,
  * which is where they should break. Each word's box scrolls a whole word rather
- * than a lone glyph, which reads the same — the stagger is 26ms per letter, far
+ * than a lone glyph, which reads the same — the stagger is 60ms per word, far
  * inside the 1100ms of the rise — and cannot produce a half-letter.
+ *
+ * ── why the entrance is CSS and not JavaScript ──────────────────────────────
+ * It used to be JS: the server rendered the headline fully visible, then
+ * `useEffect` called `el.style.opacity = "0"` and waited on a `setTimeout`
+ * before transitioning it back in. That sequence is wrong in a way you can see.
+ * The markup paints visible, so the reader gets a complete headline; React then
+ * hydrates and *blanks it*, and only then does it animate back. On a refresh the
+ * visible->blank->fade cycle lands right in the middle of first paint. When the
+ * timer was slow the headline stayed blank — the eye was there, the words were
+ * not, and the page looked half-rendered.
+ *
+ * The entrance is now an `animation` declared in CSS with `both` fill, so the
+ * final visible state is defined in the stylesheet rather than reached at some
+ * later moment. If JS never runs, the CSS still animates in and holds. Nothing
+ * ever sets opacity to 0 from script, so there is no flash to recover from.
+ * Only the scroll parallax below still talks to the DOM, and it is optional.
  */
 
 interface KineticTextProps {
@@ -52,48 +65,53 @@ export function KineticText({
 }: KineticTextProps) {
   const rootRef = useRef<HTMLElement | null>(null);
 
+  // Scroll parallax only. The entrance is pure CSS (see the note above), so
+  // there is deliberately no opacity work in this effect.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
-
-    const words = Array.from(root.querySelectorAll<HTMLElement>("[data-word]"));
-    if (!words.length) return;
-
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-
-    if (reduced) {
-      words.forEach((el) => {
-        el.style.opacity = "1";
-        el.style.transform = "none";
-      });
+    if (
+      typeof window === "undefined" ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    ) {
       return;
     }
 
-    // ── Entrance: staggered rise, word by word ─────────────────────
-    // A running index keeps the stagger continuous across words, so the line
-    // still sweeps in from one end instead of restarting at every word.
-    let i = 0;
-    words.forEach((el) => {
-      const at = i++;
-      el.style.opacity = "0";
-      el.style.transform = "translate3d(0, 118%, 0) rotate(3deg)";
-      window.setTimeout(
-        () => {
-          el.style.transition =
-            "transform 1100ms cubic-bezier(0.16, 1, 0.3, 1), opacity 900ms ease-out";
-          el.style.opacity = "1";
-          el.style.transform = "translate3d(0, 0, 0) rotate(0deg)";
-        },
-        120 + delay * 1000 + at * 60,
-      );
-    });
-  }, [text, delay, parallax]);
+    const wordEls = Array.from(root.querySelectorAll<HTMLElement>(".kinetic-word"));
+
+    let raf = 0;
+    const onScroll = () => {
+      if (raf) return;
+      raf = window.requestAnimationFrame(() => {
+        raf = 0;
+        const y = window.scrollY;
+        const drift = Math.min(y, 620) * parallax;
+        // Written as a custom property on each word box. The entrance uses the
+        // `transform` property via animation; this is applied through a
+        // separate `translate` property so the two never fight over `transform`.
+        wordEls.forEach((el) => {
+          el.style.translate = `0 ${drift.toFixed(1)}px`;
+        });
+      });
+    };
+
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", onScroll);
+      if (raf) window.cancelAnimationFrame(raf);
+    };
+  }, [parallax]);
 
   // Split into words so wrapping still breaks at word boundaries, then letters.
   const words = text.split(" ");
 
   return (
-    <Tag ref={rootRef as never} className={className}>
+    <Tag
+      ref={rootRef as never}
+      className={className}
+      style={{ ["--kinetic-drift" as string]: "0px" }}
+    >
       {words.map((word, wIndex) => (
         <span key={`${word}-${wIndex}`} className="inline-block whitespace-nowrap">
           {/*
@@ -101,7 +119,10 @@ export function KineticText({
              internally, so this box can never clip a fragment of a line.
           */}
           <span className="inline-block overflow-hidden align-bottom pb-[0.1em]">
-            <span data-word className="inline-block will-change-transform">
+            <span
+              className="kinetic-word inline-block will-change-transform"
+              style={{ animationDelay: `${(120 + delay * 1000 + wIndex * 60) / 1000}s` }}
+            >
               {Array.from(word).map((char, cIndex) => (
                 <span
                   key={`${char}-${wIndex}-${cIndex}`}
